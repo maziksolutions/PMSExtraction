@@ -334,19 +334,22 @@ function JobEditor({
   }, [initialId])
   const set = (key: keyof JobForm, value: string | boolean) => setForm((p) => ({ ...p, [key]: value }))
 
-  // Filter components dynamically based on the selected PDF reference
+  // Prioritize components matching the selected PDF reference while keeping all Library/vessel components selectable
   const filteredComponents = useMemo(() => {
     if (!form.pdf_reference) {
       return components
     }
     const selectedPdf = form.pdf_reference.toLowerCase().trim()
-    const filtered = components.filter((c) => {
-      if (c.pdf_reference) {
-        return c.pdf_reference.toLowerCase().trim() === selectedPdf
+    const matched: ComponentOption[] = []
+    const others: ComponentOption[] = []
+    for (const c of components) {
+      if (c.pdf_reference && c.pdf_reference.toLowerCase().trim() === selectedPdf) {
+        matched.push(c)
+      } else {
+        others.push(c)
       }
-      return false
-    })
-    return filtered.length > 0 ? filtered : components
+    }
+    return [...matched, ...others]
   }, [components, form.pdf_reference])
 
   const componentFormOptions = useMemo(() => {
@@ -716,7 +719,7 @@ const JobsReview: React.FC = () => {
 
   const componentOptionsQuery = useQuery({
     queryKey: ['job-components', vesselId],
-    queryFn: () => apiClient.get(`/vessels/${vesselId}/components`, { params: { page_size: 5000, is_unmapped: 'false' } }).then((r) => r.data),
+    queryFn: () => apiClient.get(`/vessels/${vesselId}/components`, { params: { page_size: 10000, is_unmapped: 'false' } }).then((r) => r.data),
     enabled: !!vesselId,
   })
 
@@ -1051,19 +1054,19 @@ const JobsReview: React.FC = () => {
 
   const getFilteredComponentsForJob = useCallback((job: Job | null | undefined) => {
     if (!job) return componentOptions
-    const filtered = componentOptions.filter((c) => {
-      if (job.source_manual_id && c.source_manual_id) {
-        return c.source_manual_id === job.source_manual_id
+    const matched: ComponentOption[] = []
+    const others: ComponentOption[] = []
+    for (const c of componentOptions) {
+      const isManualMatch =
+        (job.source_manual_id && c.source_manual_id && c.source_manual_id === job.source_manual_id) ||
+        (job.pdf_reference && c.pdf_reference && c.pdf_reference.toLowerCase().trim() === job.pdf_reference.toLowerCase().trim())
+      if (isManualMatch) {
+        matched.push(c)
+      } else {
+        others.push(c)
       }
-      if (job.pdf_reference && c.pdf_reference) {
-        return c.pdf_reference.toLowerCase().trim() === job.pdf_reference.toLowerCase().trim()
-      }
-      if (!job.source_manual_id && !job.pdf_reference) {
-        return true
-      }
-      return false
-    })
-    return filtered.length > 0 ? filtered : componentOptions
+    }
+    return [...matched, ...others]
   }, [componentOptions])
 
   const mergeTargetId = useMemo(() => {

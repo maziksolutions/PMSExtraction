@@ -459,7 +459,7 @@ const SparesReview: React.FC = () => {
     queryKey: ['spare-components', vesselId],
     queryFn: () =>
       apiClient
-        .get(`/vessels/${vesselId}/components`, { params: { page_size: 5000, is_unmapped: 'false' } })
+        .get(`/vessels/${vesselId}/components`, { params: { page_size: 10000, is_unmapped: 'false' } })
         .then((r) => r.data),
     enabled: !!vesselId,
   })

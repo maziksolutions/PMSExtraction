@@ -14,6 +14,15 @@ _BASELINE_CHECK_TTL_SECONDS = settings.HOT_PATH_MAINTENANCE_TTL_SECONDS
 _baseline_check_last_run: dict[str, float] = {}
 
 
+def invalidate_vessel_library_cache(tenant_id: Optional[uuid.UUID] = None) -> None:
+    if tenant_id is None:
+        _baseline_check_last_run.clear()
+        return
+    prefix = f"{tenant_id}:"
+    for key in [k for k in _baseline_check_last_run if k.startswith(prefix)]:
+        _baseline_check_last_run.pop(key, None)
+
+
 async def _single_populated_vessel_type(
     *,
     db: AsyncSession,
@@ -54,10 +63,14 @@ async def resolve_vessel_type_id(
 
     result = await db.execute(
         text(
-            "SELECT id "
-            "FROM vessel_types "
-            "WHERE tenant_id = :tid AND is_deleted = false AND lower(name) = lower(:name) "
-            "ORDER BY is_system DESC, sort_order ASC, created_at ASC "
+            "SELECT vt.id "
+            "FROM vessel_types vt "
+            "WHERE vt.tenant_id = :tid AND vt.is_deleted = false AND lower(vt.name) = lower(:name) "
+            "  AND EXISTS ("
+            "    SELECT 1 FROM component_structure_library csl "
+            "    WHERE csl.vessel_type_id = vt.id AND csl.is_deleted = false AND csl.status = 'active'"
+            "  ) "
+            "ORDER BY vt.is_system DESC, vt.sort_order ASC, vt.created_at ASC "
             "LIMIT 1"
         ),
         {"tid": str(tenant_id), "name": vessel_type_name},
@@ -77,6 +90,7 @@ async def load_library_components_for_vessel(
     vessel_id: uuid.UUID,
     vessel_type_name: Optional[str] = None,
     vessel_type_id: Optional[str] = None,
+    skip_deleted_library_keys: bool = False,
 ) -> dict[str, Any]:
     resolved_vessel_type_id = vessel_type_id or await resolve_vessel_type_id(
         db=db,
@@ -87,7 +101,7 @@ async def load_library_components_for_vessel(
     lib_where = "tenant_id = :tid AND status = 'active' AND is_deleted = false"
     lib_params: dict[str, Any] = {"tid": str(tenant_id)}
     if resolved_vessel_type_id:
-        lib_where += " AND vessel_type_id = :vtid"
+        lib_where += " AND (vessel_type_id = :vtid OR vessel_type_id IS NULL)"
         lib_params["vtid"] = resolved_vessel_type_id
 
     lib_result = await db.execute(
@@ -113,10 +127,20 @@ async def load_library_components_for_vessel(
         select(Component).where(
             Component.vessel_id == vessel_id,
             Component.tenant_id == tenant_id,
-            Component.is_deleted == False,
         )
     )
-    existing_components = existing_result.scalars().all()
+    all_vessel_components = existing_result.scalars().all()
+    existing_components = [c for c in all_vessel_components if not c.is_deleted]
+    deleted_library_keys = {
+        (
+            (component.group1 or "").lower().strip(),
+            (component.group2 or "").lower().strip(),
+            (component.main_machinery or "").lower().strip(),
+            (component.component_name or "").lower().strip(),
+        )
+        for component in all_vessel_components
+        if component.is_deleted and component.source_manual_id is None
+    } if skip_deleted_library_keys else set()
     mapped_keys = {
         (
             (component.group1 or "").lower().strip(),
@@ -151,7 +175,7 @@ async def load_library_components_for_vessel(
             continue
 
         key = (g1.lower(), g2.lower(), mm.lower(), cn.lower())
-        if key in mapped_keys:
+        if key in mapped_keys or key in deleted_library_keys:
             skipped += 1
             continue
 
@@ -211,17 +235,37 @@ async def ensure_vessel_library_baseline(
     if now - last_run < _BASELINE_CHECK_TTL_SECONDS:
         return {"added": 0, "skipped": 0, "message": "Baseline check throttled"}
 
-    existing_count = await db.scalar(
+    resolved_vessel_type_id = await resolve_vessel_type_id(
+        db=db,
+        tenant_id=tenant_id,
+        vessel_type_name=vessel_type_name,
+    )
+    lib_where = "tenant_id = :tid AND status = 'active' AND is_deleted = false"
+    lib_params: dict[str, Any] = {"tid": str(tenant_id)}
+    if resolved_vessel_type_id:
+        lib_where += " AND (vessel_type_id = :vtid OR vessel_type_id IS NULL)"
+        lib_params["vtid"] = resolved_vessel_type_id
+
+    active_lib_count = await db.scalar(
+        text(f"SELECT COUNT(*) FROM component_structure_library WHERE {lib_where}"),
+        lib_params,
+    )
+    if not active_lib_count:
+        _baseline_check_last_run[cache_key] = now
+        return {"added": 0, "skipped": 0, "message": "No active library nodes found"}
+
+    # Check only library-seeded components (source_manual_id IS NULL), not manual-extracted ones
+    existing_library_count = await db.scalar(
         select(func.count())
         .select_from(Component)
         .where(
             Component.vessel_id == vessel_id,
             Component.tenant_id == tenant_id,
-            Component.is_deleted == False,
+            Component.source_manual_id.is_(None),
             Component.is_unmapped == False,
         )
     )
-    if (existing_count or 0) > 0:
+    if (existing_library_count or 0) >= int(active_lib_count):
         _baseline_check_last_run[cache_key] = now
         return {"added": 0, "skipped": 0, "message": "Baseline already loaded"}
 
@@ -230,6 +274,8 @@ async def ensure_vessel_library_baseline(
         tenant_id=tenant_id,
         vessel_id=vessel_id,
         vessel_type_name=vessel_type_name,
+        vessel_type_id=resolved_vessel_type_id,
+        skip_deleted_library_keys=True,
     )
     if result.get("added"):
         await db.commit()

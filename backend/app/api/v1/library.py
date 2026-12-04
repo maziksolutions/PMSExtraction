@@ -28,7 +28,7 @@ from app.services.deduplication import is_duplicate_component, is_duplicate_job,
 from app.services.manual_match_reuse import reuse_records_from_matched_manual
 from app.services.review_workflow import backfill_global_library_from_accepted_records
 from app.services.upload_security import validate_uploaded_file_bytes
-from app.services.vessel_library import load_library_components_for_vessel
+from app.services.vessel_library import invalidate_vessel_library_cache, load_library_components_for_vessel
 
 router = APIRouter()
 _GLOBAL_LIBRARY_BACKFILL_TTL_SECONDS = settings.HOT_PATH_MAINTENANCE_TTL_SECONDS
@@ -503,6 +503,7 @@ async def import_component_structure(
         imported += 1
 
     await db.commit()
+    invalidate_vessel_library_cache(current_user.tenant_id)
     return {"imported": imported, "version": new_version}
 
 
@@ -681,6 +682,7 @@ async def approve_node(
         {"id": str(request_id), "tid": str(current_user.tenant_id)},
     )
     await db.commit()
+    invalidate_vessel_library_cache(current_user.tenant_id)
     return {"id": str(request_id), "status": "active"}
 
 

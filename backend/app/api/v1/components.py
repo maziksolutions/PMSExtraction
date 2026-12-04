@@ -31,7 +31,7 @@ from app.services.review_workflow import (
     sync_components_to_global_library,
 )
 from app.services.upload_security import validate_uploaded_file_bytes
-from app.services.vessel_library import ensure_vessel_library_baseline
+from app.services.vessel_library import ensure_vessel_library_baseline, load_library_components_for_vessel
 
 router = APIRouter()
 _COMPONENT_MAINTENANCE_TTL_SECONDS = settings.HOT_PATH_MAINTENANCE_TTL_SECONDS
@@ -247,7 +247,7 @@ async def list_components(
     sort_by: str = Query("component_name"),
     sort_order: str = Query("asc", pattern="^(asc|desc)$"),
     page: int = Query(1, ge=1),
-    page_size: int = Query(100, ge=1, le=5000),
+    page_size: int = Query(100, ge=1, le=10000),
 ) -> dict[str, Any]:
     vessel = await _get_vessel_or_404(vessel_id, db)
     await ensure_vessel_library_baseline(
@@ -388,6 +388,32 @@ async def auto_merge_extracted(
         tenant_id=current_user.tenant_id,
     )
     return {"merged": merged, "unmatched": unmatched}
+
+
+@router.post(
+    "/{vessel_id}/components/sync-library",
+    summary="Sync missing active Library components into this vessel",
+)
+async def sync_vessel_components_from_library(
+    vessel_id: uuid.UUID,
+    current_user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> dict[str, Any]:
+    vessel = await _get_vessel_or_404(vessel_id, db)
+    result = await load_library_components_for_vessel(
+        db=db,
+        tenant_id=current_user.tenant_id,
+        vessel_id=vessel_id,
+        vessel_type_name=vessel.vessel_type,
+        skip_deleted_library_keys=False,
+    )
+    if result.get("added"):
+        await db.commit()
+    return {
+        "added": result.get("added", 0),
+        "skipped": result.get("skipped", 0),
+        "message": result.get("message"),
+    }
 
 
 @router.post(

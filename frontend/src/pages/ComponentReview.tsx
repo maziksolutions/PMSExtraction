@@ -376,7 +376,7 @@ const ComponentReview: React.FC = () => {
   const allComponentsQuery = useQuery({
     queryKey: ['components-all', vesselId],
     queryFn: () =>
-      apiClient.get(`/vessels/${vesselId}/components`, { params: { page_size: 5000, is_unmapped: 'false' } }).then((r) => r.data),
+      apiClient.get(`/vessels/${vesselId}/components`, { params: { page_size: 10000, is_unmapped: 'false' } }).then((r) => r.data),
     enabled: !!vesselId,
   })
 
@@ -473,9 +473,22 @@ const ComponentReview: React.FC = () => {
       apiClient.post(`/vessels/${vesselId}/components/${sourceId}/merge-into`, { target_component_id: targetId }).then((r) => r.data),
     onSuccess: () => {
       refreshComponentQueries()
-      setImportResult('Merged extracted component into the selected vessel component.')
+      setImportResult(`Merged extracted component into the selected vessel component.`)
       setMergeSource(null)
       setSelectedComponent(null)
+    },
+  })
+
+  const syncLibraryMutation = useMutation({
+    mutationFn: () =>
+      apiClient.post(`/vessels/${vesselId}/components/sync-library`).then((r) => r.data),
+    onSuccess: (res) => {
+      refreshComponentQueries()
+      setImportResult(
+        res.added > 0
+          ? `Synced ${res.added} component(s) from Library (${res.skipped ?? 0} already present).`
+          : res.message || `All ${res.skipped ?? 0} Library component(s) are already on this page.`
+      )
     },
   })
 
@@ -890,6 +903,17 @@ const ComponentReview: React.FC = () => {
                         <FileDown className="h-3.5 w-3.5" />
                         Template
                       </a>
+
+                      {/* Sync from Library */}
+                      <button
+                        onClick={() => syncLibraryMutation.mutate()}
+                        disabled={syncLibraryMutation.isPending}
+                        className="flex items-center gap-1 rounded-lg border border-emerald-700 bg-slate-900 px-2 py-1 text-xs font-medium text-emerald-300 hover:bg-slate-800 hover:text-white disabled:opacity-50"
+                        title="Sync missing components from the Library into this vessel"
+                      >
+                        <RefreshCw className={`h-3.5 w-3.5 ${syncLibraryMutation.isPending ? 'animate-spin' : ''}`} />
+                        Sync Library
+                      </button>
 
                       {/* QC Export Components */}
                       <button
