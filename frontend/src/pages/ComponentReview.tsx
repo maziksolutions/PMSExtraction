@@ -55,6 +55,7 @@ interface Component {
   job_pages: string | null
   spare_pages: string | null
   pdf_reference: string | null
+  remarks?: string | null
 }
 
 const QC_COLORS: Record<string, string> = {
@@ -265,6 +266,7 @@ interface InlineEdit {
   group2?: string
   main_machinery?: string
   is_unmapped?: boolean
+  remarks?: string
 }
 
 const COMP_PAGE_SIZE_OPTIONS = [100, 200, 500, 1000]
@@ -1077,6 +1079,7 @@ const ComponentReview: React.FC = () => {
                           <th className="px-2 py-1.5">{renderSortHeader('PDF Reference', 'pdf_reference')}</th>
                           <th className="px-2 py-1.5">{renderSortHeader('Location', 'location')}</th>
                           <th className="px-2 py-1.5">{renderSortHeader('Mach. Particulars', 'machinery_particulars')}</th>
+                          <th className="px-2 py-1.5">{renderSortHeader('Remarks', 'remarks')}</th>
                           <th className="px-2 py-1.5">{renderSortHeader('Critical', 'criticality')}</th>
                           <th className="px-2 py-1.5">{renderSortHeader('QC', 'qc_status')}</th>
                           <th className="px-2 py-1.5">{renderSortHeader('Source', 'created_at')}</th>
@@ -1201,6 +1204,15 @@ const ComponentReview: React.FC = () => {
                                   onChange={e => setEdit(comp.id, 'machinery_particulars', e.target.value)}
                                   className="w-32 rounded border border-slate-700 bg-slate-800 px-2 py-1 text-xs text-slate-200 focus:border-sky-500 focus:outline-none"
                                   placeholder="—"
+                                />
+                              </td>
+                              <td className="px-2 py-1" onClick={(e) => e.stopPropagation()}>
+                                <input
+                                  value={edit.remarks ?? comp.remarks ?? ''}
+                                  onChange={e => setEdit(comp.id, 'remarks', e.target.value)}
+                                  className="w-36 rounded border border-slate-700 bg-slate-800 px-2 py-1 text-xs text-slate-200 focus:border-sky-500 focus:outline-none"
+                                  placeholder="Remarks..."
+                                  title={comp.remarks ?? ''}
                                 />
                               </td>
                               <td className="px-2 py-1">

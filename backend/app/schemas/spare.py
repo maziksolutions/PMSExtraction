@@ -35,6 +35,7 @@ class SpareOut(BaseModel):
     confidence_score: Optional[int] = None
     is_duplicate: bool
     merged_into_id: Optional[uuid.UUID] = None
+    remarks: Optional[str] = None
     created_at: datetime
     updated_at: datetime
 
@@ -54,6 +55,7 @@ class SpareCreate(BaseModel):
     component_id: Optional[uuid.UUID] = None
     is_critical: bool = False
     qc_status: Optional[QCStatus] = None
+    remarks: Optional[str] = None
 
 
 class SpareUpdate(BaseModel):
@@ -69,3 +71,4 @@ class SpareUpdate(BaseModel):
     component_id: Optional[uuid.UUID] = None
     is_critical: Optional[bool] = None
     qc_status: Optional[QCStatus] = None
+    remarks: Optional[str] = None

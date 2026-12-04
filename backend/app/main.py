@@ -740,6 +740,19 @@ async def _ensure_manual_target_model_column() -> None:
         print(f"[STARTUP SCHEMA ERROR] Failed to ensure target_model column: {e}", flush=True)
 
 
+async def _ensure_remarks_columns_startup() -> None:
+    from app.core.database import AsyncSessionLocal
+    from sqlalchemy import text
+    try:
+        async with AsyncSessionLocal() as db:
+            for table_name in ("components", "jobs", "spares"):
+                await db.execute(text(f"ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS remarks TEXT;"))
+            await db.commit()
+            print("[STARTUP SCHEMA] Ensured remarks column exists on components, jobs, and spares.", flush=True)
+    except Exception as e:
+        print(f"[STARTUP SCHEMA ERROR] Failed to ensure remarks columns: {e}", flush=True)
+
+
 async def _sanitize_spares_specifications_startup() -> None:
     from app.core.database import AsyncSessionLocal
     from sqlalchemy import text
@@ -1000,6 +1013,10 @@ async def _log_ai_config() -> None:
         await _ensure_manual_target_model_column()
     except Exception as e:
         print(f"[STARTUP SCHEMA ERROR] Failed to run target_model migration: {e}", flush=True)
+    try:
+        await _ensure_remarks_columns_startup()
+    except Exception as e:
+        print(f"[STARTUP SCHEMA ERROR] Failed to run remarks migration: {e}", flush=True)
     try:
         await _sanitize_spares_specifications_startup()
     except Exception as e:

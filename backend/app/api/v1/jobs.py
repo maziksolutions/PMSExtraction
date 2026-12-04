@@ -161,6 +161,7 @@ def _job_out_payload(job: Job) -> dict[str, Any]:
         "is_unmapped": job.is_unmapped,
         "source_manual_id": job.source_manual_id,
         "confidence_score": job.confidence_score,
+        "remarks": job.remarks,
         "created_at": job.created_at,
         "updated_at": job.updated_at,
     }
@@ -534,6 +535,7 @@ async def list_jobs(
                 Job.job_code.ilike(f"%{search}%"),
                 Job.source_reference.ilike(f"%{search}%"),
                 Job.pdf_reference.ilike(f"%{search}%"),
+                Job.remarks.ilike(f"%{search}%"),
             )
         )
 
@@ -551,6 +553,7 @@ async def list_jobs(
         "confidence": Job.confidence_score,
         "page_reference": Job.page_reference,
         "source_reference": Job.source_reference,
+        "remarks": Job.remarks,
         "created_at": Job.created_at,
     }
     order_col = sort_columns.get(sort_by, Job.job_name)
@@ -753,6 +756,7 @@ async def export_jobs(
                 Job.job_code.ilike(f"%{search}%"),
                 Job.source_reference.ilike(f"%{search}%"),
                 Job.pdf_reference.ilike(f"%{search}%"),
+                Job.remarks.ilike(f"%{search}%"),
             )
         )
     if cms_pending:
@@ -769,6 +773,7 @@ async def export_jobs(
         "confidence": Job.confidence_score,
         "page_reference": Job.page_reference,
         "source_reference": Job.source_reference,
+        "remarks": Job.remarks,
         "created_at": Job.created_at,
     }
     order_col = sort_columns.get(sort_by, Job.job_name)
@@ -835,7 +840,7 @@ async def export_jobs(
     headers = [
         "ID", "PDF File", "Page", "Component", "Job Name", "Job Code",
         "Frequency", "Frequency Type", "Performing Rank", "Description",
-        "Created Date", "Modified Date",
+        "Remarks", "Created Date", "Modified Date",
         "Current QC", "Reviewer QC", "Reviewer Notes",
     ]
     header_fill = PatternFill(start_color="1E3A5F", end_color="1E3A5F", fill_type="solid")
@@ -861,11 +866,12 @@ async def export_jobs(
         ws.cell(row=row_idx, column=8, value=job.frequency_type.value if job.frequency_type else "")
         ws.cell(row=row_idx, column=9, value=job.performing_rank or "")
         ws.cell(row=row_idx, column=10, value=job.job_description or "")
-        ws.cell(row=row_idx, column=11, value=c_date)
-        ws.cell(row=row_idx, column=12, value=m_date)
-        ws.cell(row=row_idx, column=13, value=job.qc_status.value if hasattr(job.qc_status, "value") else str(job.qc_status))
-        ws.cell(row=row_idx, column=14, value="")
+        ws.cell(row=row_idx, column=11, value=job.remarks or "")
+        ws.cell(row=row_idx, column=12, value=c_date)
+        ws.cell(row=row_idx, column=13, value=m_date)
+        ws.cell(row=row_idx, column=14, value=job.qc_status.value if hasattr(job.qc_status, "value") else str(job.qc_status))
         ws.cell(row=row_idx, column=15, value="")
+        ws.cell(row=row_idx, column=16, value="")
 
     for col in ws.columns:
         max_len = max((len(str(cell.value or "")) for cell in col), default=10)
@@ -1585,6 +1591,7 @@ async def export_jobs_qc(
                 Job.job_code.ilike(f"%{search}%"),
                 Job.source_reference.ilike(f"%{search}%"),
                 Job.pdf_reference.ilike(f"%{search}%"),
+                Job.remarks.ilike(f"%{search}%"),
             )
         )
 
@@ -1644,7 +1651,7 @@ async def export_jobs_qc(
     HEADERS = [
         "ID", "PDF File", "Page", "Component", "Job Name", "Job Code",
         "Frequency", "Frequency Type", "Performing Rank", "Description",
-        "Created Date", "Modified Date",
+        "Remarks", "Created Date", "Modified Date",
         "Current QC", "Reviewer QC", "Reviewer Notes",
     ]
     QC_COLORS = {"accepted": "C6EFCE", "rejected": "FFC7CE", "modified": "FFEB9C", "pending": "DDEBF7"}
@@ -1691,7 +1698,7 @@ async def export_jobs_qc(
             job.job_name or "", job.job_code or "", job.frequency or "",
             job.frequency_type.value if job.frequency_type else "",
             job.performing_rank or "", job.job_description or "",
-            c_date, m_date,
+            job.remarks or "", c_date, m_date,
             qc_val, "", "",
         ]
         ws.append(row_data)

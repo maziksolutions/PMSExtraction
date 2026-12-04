@@ -41,6 +41,7 @@ export function AddComponentModal({
     job_pages: '',
     spare_pages: '',
     pdf_reference: initialPdfReference ?? '',
+    remarks: '',
   })
 
   const mutation = useMutation({
@@ -54,6 +55,7 @@ export function AddComponentModal({
         job_pages: form.job_pages || null,
         spare_pages: form.spare_pages || null,
         pdf_reference: form.pdf_reference || null,
+        remarks: form.remarks || null,
       }).then(r => r.data),
     onSuccess: () => { onCreated(); onClose() },
   })
@@ -169,6 +171,15 @@ export function AddComponentModal({
                 allowCustom
               />
             </div>
+          </div>
+          <div>
+            <label className="mb-1 block text-xs text-slate-400">Remarks</label>
+            <input
+              value={form.remarks}
+              onChange={e => set('remarks', e.target.value)}
+              className="w-full rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-sm text-white focus:border-sky-500 focus:outline-none"
+              placeholder="Remarks (e.g., manual extraction needed)"
+            />
           </div>
         </div>
         <div className="flex justify-end gap-3 border-t border-slate-700 px-6 py-4">

@@ -30,6 +30,7 @@ class ComponentOut(BaseModel):
     qc_status: QCStatus
     is_unmapped: bool
     extraction_notes: Optional[str] = None
+    remarks: Optional[str] = None
     job_pages: Optional[str] = None
     spare_pages: Optional[str] = None
     pdf_reference: Optional[str] = None
@@ -52,6 +53,7 @@ class ComponentCreate(BaseModel):
     machinery_particulars: Optional[str] = None
     is_critical: bool = False
     criticality: str = "non_critical"
+    remarks: Optional[str] = None
     job_pages: Optional[str] = None
     spare_pages: Optional[str] = None
     pdf_reference: Optional[str] = None
@@ -72,6 +74,7 @@ class ComponentUpdate(BaseModel):
     criticality: Optional[str] = None
     qc_status: Optional[QCStatus] = None
     extraction_notes: Optional[str] = None
+    remarks: Optional[str] = None
     job_pages: Optional[str] = None
     spare_pages: Optional[str] = None
     pdf_reference: Optional[str] = None

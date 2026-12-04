@@ -89,6 +89,7 @@ class Spare(TenantBase):
     )
 
     confidence_score: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    remarks: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     is_duplicate: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
 
     merged_into_id: Mapped[Optional[uuid.UUID]] = mapped_column(

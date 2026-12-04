@@ -58,6 +58,7 @@ class JobOut(BaseModel):
     is_unmapped: bool
     source_manual_id: Optional[uuid.UUID] = None
     confidence_score: Optional[int] = None
+    remarks: Optional[str] = None
     created_at: datetime
     updated_at: datetime
 
@@ -84,6 +85,7 @@ class JobCreate(BaseModel):
     pdf_reference: Optional[str] = None
     source_reference: Optional[str] = None
     source_manual_id: Optional[uuid.UUID] = None
+    remarks: Optional[str] = None
 
     @field_validator("frequency", mode="before")
     @classmethod
@@ -108,6 +110,7 @@ class JobUpdate(BaseModel):
     qc_status: Optional[QCStatus] = None
     component_id: Optional[uuid.UUID] = None
     page_reference: Optional[int] = None
+    remarks: Optional[str] = None
     pdf_reference: Optional[str] = None
     source_reference: Optional[str] = None
 

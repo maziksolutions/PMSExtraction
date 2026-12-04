@@ -63,6 +63,7 @@ class Component(TenantBase):
 
     is_unmapped: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     extraction_notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    remarks: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
 
     # Page reference fields — auto-populated from manual classification or manual entry
     job_pages: Mapped[Optional[str]] = mapped_column(Text, nullable=True)

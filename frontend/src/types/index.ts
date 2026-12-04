@@ -216,6 +216,7 @@ export interface Component {
   qc_status: QCStatus
   is_unmapped: boolean
   extraction_notes: string | null
+  remarks?: string | null
   created_at: string
   updated_at: string
 }
@@ -229,6 +230,7 @@ export interface ComponentCreate {
   model?: string
   specification?: string
   serial_number?: string
+  remarks?: string
 }
 
 export interface ComponentUpdate {
@@ -242,6 +244,7 @@ export interface ComponentUpdate {
   serial_number?: string
   is_critical?: boolean
   qc_status?: QCStatus
+  remarks?: string
 }
 
 export interface ComponentTemplate {
@@ -285,6 +288,7 @@ export interface Job {
   is_unmapped: boolean
   source_manual_id: string | null
   confidence_score: number | null
+  remarks?: string | null
   created_at: string
   updated_at: string
 }
@@ -296,6 +300,7 @@ export interface JobCreate {
   frequency?: number
   frequency_type?: FrequencyType
   performing_rank?: string
+  remarks?: string
 }
 
 export interface JobUpdate {
@@ -312,6 +317,7 @@ export interface JobUpdate {
   cms_id?: string
   is_critical?: boolean
   qc_status?: QCStatus
+  remarks?: string
 }
 
 // ---------------------------------------------------------------------------
@@ -341,6 +347,7 @@ export interface Spare {
   confidence_score: number | null
   is_duplicate: boolean
   merged_into_id: string | null
+  remarks?: string | null
   created_at: string
   updated_at: string
 }
@@ -352,6 +359,7 @@ export interface SpareUpdate {
   specification?: string
   is_critical?: boolean
   qc_status?: QCStatus
+  remarks?: string
 }
 
 // ---------------------------------------------------------------------------

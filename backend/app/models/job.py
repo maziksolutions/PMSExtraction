@@ -92,6 +92,7 @@ class Job(TenantBase):
         default=QCStatus.pending,
     )
     is_unmapped: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    remarks: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
 
     source_manual_id: Mapped[Optional[uuid.UUID]] = mapped_column(
         UUID(as_uuid=True),

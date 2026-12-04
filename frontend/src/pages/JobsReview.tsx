@@ -54,6 +54,7 @@ interface Job {
   source_reference?: string | null
   source_kinds?: string[]
   source_summary?: string | null
+  remarks?: string | null
 }
 
 type JobForm = {
@@ -73,6 +74,7 @@ type JobForm = {
   is_critical: boolean
   qc_status: string
   pdf_reference: string
+  remarks: string
 }
 
 type InlineJobEdit = Partial<{
@@ -86,6 +88,7 @@ type InlineJobEdit = Partial<{
   cms_id: string
   qc_status: string
   is_critical: boolean
+  remarks: string
 }>
 
 type BatchJobFields = {
@@ -97,6 +100,7 @@ type BatchJobFields = {
   cms_id?: string
   qc_status?: string
   is_critical?: string
+  remarks?: string
 }
 
 function RankSelect({
@@ -211,6 +215,7 @@ function buildJobPayload(edit: InlineJobEdit | BatchJobFields): Record<string, u
   if ('frequency' in edit) payload.frequency = parseLowestFrequency(edit.frequency)
   if ('frequency_type' in edit) payload.frequency_type = edit.frequency_type ? edit.frequency_type : null
   if ('cms_id' in edit) payload.cms_id = edit.cms_id ? edit.cms_id : null
+  if ('remarks' in edit) payload.remarks = edit.remarks ? edit.remarks : null
   if ('qc_status' in edit && edit.qc_status) payload.qc_status = edit.qc_status
   if ('is_critical' in edit) {
     payload.is_critical =
@@ -239,6 +244,7 @@ function toForm(initial?: Partial<Job>): JobForm {
     is_critical: Boolean(initial?.is_critical),
     qc_status: initial?.qc_status ?? 'pending',
     pdf_reference: initial?.pdf_reference ?? '',
+    remarks: initial?.remarks ?? '',
   }
 }
 
@@ -523,6 +529,10 @@ function JobEditor({
             <option value="rejected">Rejected</option>
           </select>
         </div>
+        <div className="md:col-span-2">
+          <label className="mb-1 block text-xs text-slate-400">Remarks</label>
+          <textarea value={form.remarks} onChange={(e) => set('remarks', e.target.value)} rows={2} placeholder="Remarks (e.g., manual extraction needed)" className="w-full rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-sm text-white focus:border-sky-500 focus:outline-none" />
+        </div>
       </div>
       <div className="flex items-center justify-end gap-3 border-t border-slate-700 pt-4">
         {onCancel && (
@@ -562,6 +572,7 @@ function JobEditor({
               pdf_reference: form.pdf_reference || null,
               source_reference: refData.source,
               source_manual_id: form.pdf_reference === initial?.pdf_reference ? (initial?.source_manual_id ?? null) : null,
+              remarks: form.remarks || null,
             })
           }}
           disabled={!form.job_name || isPending}
@@ -1365,6 +1376,7 @@ const JobsReview: React.FC = () => {
                 <option value="true">Critical</option>
                 <option value="false">Non-Critical</option>
               </select>
+              <input value={batchFields.remarks ?? ''} onChange={(e) => setBatchFields((prev) => ({ ...prev, remarks: e.target.value }))} placeholder="Remarks" className="rounded border border-slate-700 bg-slate-800 px-2 py-1.5 text-xs text-slate-200 focus:border-violet-500 focus:outline-none" />
             </div>
             <div className="flex items-center gap-3">
               <button
@@ -1488,7 +1500,7 @@ const JobsReview: React.FC = () => {
               )}
             </div>
           ) : (
-            <table className="min-w-[2150px] w-full text-sm">
+            <table className="min-w-[2350px] w-full text-sm">
               <thead>
                 <tr className="sticky top-0 z-10 border-b border-slate-700 bg-slate-900 text-left text-xs uppercase text-slate-500">
                   <th className="w-8 px-4 py-3"><input type="checkbox" checked={selectedIds.size === jobs.length && jobs.length > 0} onChange={(e) => setSelectedIds(e.target.checked ? new Set(jobs.map((job) => job.id)) : new Set())} className="h-3.5 w-3.5 rounded" /></th>
@@ -1504,6 +1516,7 @@ const JobsReview: React.FC = () => {
                   <th className="px-4 py-3">Source Type</th>
                   <th className="px-4 py-3">{renderSortHeader('Source Reference', 'source_reference')}</th>
                   <th className="px-4 py-3">{renderSortHeader('Source', 'created_at')}</th>
+                  <th className="px-4 py-3">{renderSortHeader('Remarks', 'remarks')}</th>
                   <th className="px-4 py-3">{renderSortHeader('QC', 'qc_status')}</th>
                 </tr>
               </thead>
@@ -1641,6 +1654,15 @@ const JobsReview: React.FC = () => {
                           </button>
                           <div className="mt-1 truncate whitespace-nowrap text-slate-500" title={sourceLabel}>{sourceLabel}</div>
                         </div>
+                      </td>
+                      <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
+                        <input
+                          value={edits[job.id]?.remarks ?? (job.remarks ?? '')}
+                          onChange={(e) => setEdit(job.id, 'remarks', e.target.value)}
+                          placeholder="Remarks..."
+                          title={job.remarks ?? ''}
+                          className="w-44 rounded border border-slate-700 bg-slate-800 px-2 py-1 text-xs text-slate-200 focus:border-sky-500 focus:outline-none"
+                        />
                       </td>
                       <td className="px-4 py-3 whitespace-nowrap">
                         <select

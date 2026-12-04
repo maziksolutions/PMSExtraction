@@ -45,6 +45,7 @@ interface Spare {
   confidence_score: number | null
   qc_status: string
   is_duplicate: boolean
+  remarks?: string | null
 }
 
 type InlineSpareEdit = Partial<{
@@ -60,6 +61,7 @@ type InlineSpareEdit = Partial<{
   component_id: string
   qc_status: string
   is_critical: boolean
+  remarks: string
 }>
 
 type BatchSpareFields = {
@@ -74,6 +76,7 @@ type BatchSpareFields = {
   spare_model?: string
   qc_status?: string
   is_critical?: string
+  remarks?: string
 }
 
 function getApiErrorMessage(error: unknown): string {
@@ -95,6 +98,7 @@ function buildSparePayload(edit: InlineSpareEdit | BatchSpareFields): Record<str
   if ('spare_maker' in edit) payload.spare_maker = edit.spare_maker ? edit.spare_maker : null
   if ('spare_model' in edit) payload.spare_model = edit.spare_model ? edit.spare_model : null
   if ('component_id' in edit) payload.component_id = edit.component_id ? edit.component_id : null
+  if ('remarks' in edit) payload.remarks = edit.remarks ? edit.remarks : null
   if ('qc_status' in edit && edit.qc_status) payload.qc_status = edit.qc_status
   if ('is_critical' in edit) {
     payload.is_critical =
@@ -145,6 +149,7 @@ function SpareEditorModal({
     component_id: initialValues?.component_id ?? '',
     is_critical: Boolean(initialValues?.is_critical),
     qc_status: initialValues?.qc_status ?? 'pending',
+    remarks: initialValues?.remarks ?? '',
   })
 
   const set = (key: keyof typeof form, value: string | boolean) => setForm((prev) => ({ ...prev, [key]: value }))
@@ -163,6 +168,7 @@ function SpareEditorModal({
       component_id: initialValues?.component_id ?? '',
       is_critical: Boolean(initialValues?.is_critical),
       qc_status: initialValues?.qc_status ?? 'pending',
+      remarks: initialValues?.remarks ?? '',
     })
   }, [initialValues])
 
@@ -263,6 +269,10 @@ function SpareEditorModal({
               <option value="rejected">Rejected</option>
             </select>
           </div>
+          <div className="md:col-span-2">
+            <label className="mb-1 block text-xs text-slate-400">Remarks</label>
+            <textarea value={form.remarks} onChange={(e) => set('remarks', e.target.value)} rows={2} placeholder="Remarks (e.g., manual extraction needed)" className="w-full rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-sm text-white focus:border-sky-500 focus:outline-none" />
+          </div>
       </div>
       <div className="flex items-center justify-end gap-2 border-t border-slate-700 pt-4">
           {onCancel ? <button onClick={onCancel} className="rounded-lg px-4 py-2 text-sm text-slate-400 hover:text-white">Cancel</button> : null}
@@ -281,6 +291,7 @@ function SpareEditorModal({
                 component_id: form.component_id || null,
                 is_critical: form.is_critical,
                 qc_status: form.qc_status,
+                remarks: form.remarks || null,
               })
             }
             disabled={!form.part_name || isPending}
@@ -796,6 +807,7 @@ const SparesReview: React.FC = () => {
                 <option value="true">Critical</option>
                 <option value="false">Non-Critical</option>
               </select>
+              <input value={batchFields.remarks ?? ''} onChange={(e) => setBatchFields((prev) => ({ ...prev, remarks: e.target.value }))} placeholder="Remarks" className="rounded border border-slate-700 bg-slate-800 px-2 py-1.5 text-xs text-slate-200 focus:border-violet-500 focus:outline-none" />
             </div>
             <div className="flex items-center gap-3">
               <button
@@ -912,7 +924,7 @@ const SparesReview: React.FC = () => {
               No spares found yet. Extract from Manual Review after component matching is complete.
             </div>
           ) : (
-            <table className="min-w-[2380px] w-full text-sm">
+            <table className="min-w-[2580px] w-full text-sm">
               <thead>
                 <tr className="sticky top-0 z-10 border-b border-slate-700 bg-slate-900 text-left text-xs text-slate-500 uppercase">
                   <th className="px-4 py-3 w-8">
@@ -941,6 +953,7 @@ const SparesReview: React.FC = () => {
                   <th className="px-4 py-3">{renderSortHeader('Method', 'extraction_method')}</th>
                   <th className="px-4 py-3">{renderSortHeader('Critical', 'criticality')}</th>
                   <th className="px-4 py-3">Conf</th>
+                  <th className="px-4 py-3">{renderSortHeader('Remarks', 'remarks')}</th>
                   <th className="px-4 py-3">{renderSortHeader('QC', 'qc_status')}</th>
                   <th className="px-4 py-3">View</th>
                   <th className="px-4 py-3">Actions</th>
@@ -1114,6 +1127,15 @@ const SparesReview: React.FC = () => {
                       ) : (
                         '-'
                       )}
+                    </td>
+                    <td className="px-4 py-2.5" onClick={(e) => e.stopPropagation()}>
+                      <input
+                        value={edits[spare.id]?.remarks ?? (spare.remarks ?? '')}
+                        onChange={(e) => setEdit(spare.id, 'remarks', e.target.value)}
+                        placeholder="Remarks..."
+                        title={spare.remarks ?? ''}
+                        className="w-44 rounded border border-slate-700 bg-slate-800 px-2 py-1 text-xs text-slate-200 focus:border-sky-500 focus:outline-none"
+                      />
                     </td>
                     <td className="px-4 py-2.5">
                       <select

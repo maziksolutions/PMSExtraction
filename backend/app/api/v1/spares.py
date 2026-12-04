@@ -130,6 +130,7 @@ def _spare_out_payload(spare: Spare) -> dict[str, Any]:
         "confidence_score": spare.confidence_score,
         "is_duplicate": spare.is_duplicate,
         "merged_into_id": spare.merged_into_id,
+        "remarks": spare.remarks,
         "created_at": spare.created_at,
         "updated_at": spare.updated_at,
     }
@@ -319,6 +320,7 @@ async def list_spares(
                 Spare.part_name.ilike(f"%{search}%"),
                 Spare.part_number.ilike(f"%{search}%"),
                 Spare.spare_maker.ilike(f"%{search}%"),
+                Spare.remarks.ilike(f"%{search}%"),
             )
         )
 
@@ -338,6 +340,7 @@ async def list_spares(
         "criticality": Spare.is_critical,
         "qc_status": Spare.qc_status,
         "page_reference": Spare.page_reference,
+        "remarks": Spare.remarks,
         "created_at": Spare.created_at,
     }
 
@@ -492,6 +495,7 @@ async def export_spares(
                 Spare.part_name.ilike(f"%{search}%"),
                 Spare.part_number.ilike(f"%{search}%"),
                 Spare.spare_maker.ilike(f"%{search}%"),
+                Spare.remarks.ilike(f"%{search}%"),
             )
         )
 
@@ -506,6 +510,7 @@ async def export_spares(
         "criticality": Spare.is_critical,
         "qc_status": Spare.qc_status,
         "page_reference": Spare.page_reference,
+        "remarks": Spare.remarks,
         "created_at": Spare.created_at,
     }
     if sort_by == "page_order":
@@ -570,7 +575,7 @@ async def export_spares(
         "ID", "PDF File", "Page", "Component", "Assembly", "Assembly Description",
         "Part Name", "Part Number", "Drawing #", "POS", "Specification",
         "Maker", "Spare Model", "Critical",
-        "Created Date", "Modified Date",
+        "Remarks", "Created Date", "Modified Date",
         "Current QC", "Reviewer QC", "Reviewer Notes",
     ]
     header_fill = PatternFill(start_color="1E3A5F", end_color="1E3A5F", fill_type="solid")
@@ -611,11 +616,12 @@ async def export_spares(
         ws.cell(row=row_idx, column=12, value=spare.spare_maker or "")
         ws.cell(row=row_idx, column=13, value=spare.spare_model or "")
         ws.cell(row=row_idx, column=14, value="Yes" if spare.is_critical else "No")
-        ws.cell(row=row_idx, column=15, value=c_date)
-        ws.cell(row=row_idx, column=16, value=m_date)
-        ws.cell(row=row_idx, column=17, value=spare.qc_status.value if hasattr(spare.qc_status, "value") else str(spare.qc_status))
-        ws.cell(row=row_idx, column=18, value="")
+        ws.cell(row=row_idx, column=15, value=spare.remarks or "")
+        ws.cell(row=row_idx, column=16, value=c_date)
+        ws.cell(row=row_idx, column=17, value=m_date)
+        ws.cell(row=row_idx, column=18, value=spare.qc_status.value if hasattr(spare.qc_status, "value") else str(spare.qc_status))
         ws.cell(row=row_idx, column=19, value="")
+        ws.cell(row=row_idx, column=20, value="")
 
     for col in ws.columns:
         max_len = max((len(str(cell.value or "")) for cell in col), default=10)
@@ -1301,20 +1307,20 @@ _QC_VALUES = ["accepted", "rejected", "modified", "pending"]
 _COMP_HEADERS = [
     "ID", "PDF File", "Page", "Component Name", "Main Machinery",
     "Group 1", "Group 2", "Maker", "Model", "Location",
-    "Created Date", "Modified Date",
+    "Remarks", "Created Date", "Modified Date",
     "Current QC", "Reviewer QC", "Reviewer Notes",
 ]
 _JOB_HEADERS = [
     "ID", "PDF File", "Page", "Component", "Job Name", "Job Code",
     "Frequency", "Frequency Type", "Performing Rank", "Description",
-    "Created Date", "Modified Date",
+    "Remarks", "Created Date", "Modified Date",
     "Current QC", "Reviewer QC", "Reviewer Notes",
 ]
 _SPARE_HEADERS = [
     "ID", "PDF File", "Page", "Component", "Assembly", "Assembly Description",
     "Part Name", "Part Number", "Drawing #", "POS", "Specification",
     "Maker", "Spare Model", "Critical",
-    "Created Date", "Modified Date",
+    "Remarks", "Created Date", "Modified Date",
     "Current QC", "Reviewer QC", "Reviewer Notes",
 ]
 
@@ -1439,6 +1445,7 @@ def _qc_review_workbook(
                 comp.maker or "",
                 comp.model or "",
                 comp.location or "",
+                comp.remarks or "",
                 c_date,
                 m_date,
                 qc_val,
@@ -1467,7 +1474,7 @@ def _qc_review_workbook(
             page_ref = str(job.page_reference or "")
             name_key = (job.job_name or "").strip().lower()
             code_key = (job.job_code or "").strip().lower()
-            freq_key = (job.frequency or "").strip().lower()
+            freq_key = str(job.frequency if job.frequency is not None else "").strip().lower()
             freq_type = str(job.frequency_type.value if job.frequency_type else "").strip().lower()
             rank_key = (job.performing_rank or "").strip().lower()
             desc_key = (job.job_description or "").strip().lower()
@@ -1513,6 +1520,7 @@ def _qc_review_workbook(
                 job.frequency_type.value if job.frequency_type else "",
                 job.performing_rank or "",
                 (job.job_description or "")[:300],
+                job.remarks or "",
                 c_date,
                 m_date,
                 job.qc_status.value if hasattr(job.qc_status, "value") else str(job.qc_status),
@@ -1611,6 +1619,7 @@ def _qc_review_workbook(
                 spare.spare_maker or "",
                 spare.spare_model or "",
                 "Yes" if spare.is_critical else "No",
+                spare.remarks or "",
                 c_date,
                 m_date,
                 spare.qc_status.value if hasattr(spare.qc_status, "value") else str(spare.qc_status),
@@ -1680,6 +1689,7 @@ async def export_spares_qc(
                 Spare.part_name.ilike(f"%{search}%"),
                 Spare.part_number.ilike(f"%{search}%"),
                 Spare.spare_maker.ilike(f"%{search}%"),
+                Spare.remarks.ilike(f"%{search}%"),
             )
         )
 

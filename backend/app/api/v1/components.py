@@ -293,6 +293,7 @@ async def list_components(
                 Component.maker.ilike(search_term),
                 Component.model.ilike(search_term),
                 Component.main_machinery.ilike(search_term),
+                Component.remarks.ilike(search_term),
             )
         )
     if maker_filter:
@@ -334,6 +335,7 @@ async def list_components(
         "qc_status": Component.qc_status,
         "confidence": Component.confidence_score,
         "page_reference": Component.page_reference,
+        "remarks": Component.remarks,
         "created_at": Component.created_at,
     }
     order_col = sort_columns.get(sort_by, Component.component_name)
@@ -674,7 +676,7 @@ async def bulk_update_components(
         "qc_status", "criticality", "is_critical",
         "maker", "model", "specification", "serial_number",
         "location", "machinery_particulars",
-        "job_pages", "spare_pages", "pdf_reference",
+        "job_pages", "spare_pages", "pdf_reference", "remarks",
     }
     safe_updates = {k: v for k, v in updates.items() if k in ALLOWED and v is not None and v != ""}
 
@@ -1137,6 +1139,7 @@ async def export_components(
                 Component.maker.ilike(search_term),
                 Component.model.ilike(search_term),
                 Component.main_machinery.ilike(search_term),
+                Component.remarks.ilike(search_term),
             )
         )
     if mapped_extracted is not None:
@@ -1162,6 +1165,7 @@ async def export_components(
         "qc_status": Component.qc_status,
         "confidence": Component.confidence_score,
         "page_reference": Component.page_reference,
+        "remarks": Component.remarks,
         "created_at": Component.created_at,
     }
     order_col = sort_columns.get(sort_by, Component.component_name)
@@ -1223,7 +1227,7 @@ async def export_components(
         "Maker", "Model", "Serial Number", "Specification",
         "Location/Sets Installed", "Machinery Particulars",
         "Critical", "Job Pages", "Spare Pages", "PDF Reference",
-        "Created Date", "Modified Date",
+        "Remarks", "Created Date", "Modified Date",
     ]
 
     header_fill = PatternFill(start_color="1E3A5F", end_color="1E3A5F", fill_type="solid")
@@ -1252,8 +1256,9 @@ async def export_components(
         ws.cell(row=row_idx, column=12, value=comp.job_pages or "")
         ws.cell(row=row_idx, column=13, value=comp.spare_pages or "")
         ws.cell(row=row_idx, column=14, value=comp.pdf_reference or (manual.original_filename if manual else ""))
-        ws.cell(row=row_idx, column=15, value=c_date)
-        ws.cell(row=row_idx, column=16, value=m_date)
+        ws.cell(row=row_idx, column=15, value=comp.remarks or "")
+        ws.cell(row=row_idx, column=16, value=c_date)
+        ws.cell(row=row_idx, column=17, value=m_date)
 
     for col in ws.columns:
         max_len = max((len(str(cell.value or "")) for cell in col), default=10)
@@ -1608,6 +1613,7 @@ async def export_components_qc(
                 Component.maker.ilike(search_term),
                 Component.model.ilike(search_term),
                 Component.main_machinery.ilike(search_term),
+                Component.remarks.ilike(search_term),
             )
         )
     if maker_filter:
@@ -1674,7 +1680,7 @@ async def export_components_qc(
     HEADERS = [
         "ID", "PDF File", "Page", "Component Name", "Main Machinery",
         "Group 1", "Group 2", "Maker", "Model", "Location",
-        "Created Date", "Modified Date",
+        "Remarks", "Created Date", "Modified Date",
         "Current QC", "Reviewer QC", "Reviewer Notes",
     ]
     QC_COLORS = {"accepted": "C6EFCE", "rejected": "FFC7CE", "modified": "FFEB9C", "pending": "DDEBF7"}
@@ -1719,7 +1725,7 @@ async def export_components_qc(
             comp.component_name or "", comp.main_machinery or "",
             comp.group1 or "", comp.group2 or "",
             comp.maker or "", comp.model or "", comp.location or "",
-            c_date, m_date,
+            comp.remarks or "", c_date, m_date,
             qc_val, "", "",
         ]
         ws.append(row_data)
