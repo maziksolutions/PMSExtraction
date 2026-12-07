@@ -753,6 +753,24 @@ async def _ensure_remarks_columns_startup() -> None:
         print(f"[STARTUP SCHEMA ERROR] Failed to ensure remarks columns: {e}", flush=True)
 
 
+async def _ensure_component_library_node_column_startup() -> None:
+    from app.core.database import AsyncSessionLocal
+    from sqlalchemy import text
+    try:
+        async with AsyncSessionLocal() as db:
+            await db.execute(text("ALTER TABLE components ADD COLUMN IF NOT EXISTS library_node_id UUID;"))
+            await db.execute(text("CREATE INDEX IF NOT EXISTS ix_components_library_node_id ON components (library_node_id);"))
+            await db.execute(text(
+                "CREATE UNIQUE INDEX IF NOT EXISTS uq_components_vessel_library_node "
+                "ON components (vessel_id, library_node_id) "
+                "WHERE library_node_id IS NOT NULL AND is_deleted = false;"
+            ))
+            await db.commit()
+            print("[STARTUP SCHEMA] Ensured library_node_id column exists on components.", flush=True)
+    except Exception as e:
+        print(f"[STARTUP SCHEMA ERROR] Failed to ensure library_node_id column: {e}", flush=True)
+
+
 async def _sanitize_spares_specifications_startup() -> None:
     from app.core.database import AsyncSessionLocal
     from sqlalchemy import text
@@ -1017,6 +1035,10 @@ async def _log_ai_config() -> None:
         await _ensure_remarks_columns_startup()
     except Exception as e:
         print(f"[STARTUP SCHEMA ERROR] Failed to run remarks migration: {e}", flush=True)
+    try:
+        await _ensure_component_library_node_column_startup()
+    except Exception as e:
+        print(f"[STARTUP SCHEMA ERROR] Failed to run library_node_id migration: {e}", flush=True)
     try:
         await _sanitize_spares_specifications_startup()
     except Exception as e:

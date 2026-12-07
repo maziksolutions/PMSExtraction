@@ -484,16 +484,9 @@ const ComponentReview: React.FC = () => {
       apiClient.post(`/vessels/${vesselId}/components/sync-library`).then((r) => r.data),
     onSuccess: (res) => {
       refreshComponentQueries()
-      const parts: string[] = []
-      if (res.added > 0) {
-        parts.push(`Synced ${res.added} component(s) from Library (${res.skipped ?? 0} already present).`)
-      }
-      if ((res.deduplicated ?? 0) > 0) {
-        parts.push(`Removed ${res.deduplicated} duplicate Library row(s).`)
-      }
       setImportResult(
-        parts.length > 0
-          ? parts.join(' ')
+        res.added > 0
+          ? `Synced ${res.added} component(s) from Library (${res.skipped ?? 0} already present).`
           : res.message || `All ${res.skipped ?? 0} Library component(s) are already on this page.`
       )
     },

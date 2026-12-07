@@ -23,6 +23,7 @@ class ComponentOut(BaseModel):
     location: Optional[str] = None
     machinery_particulars: Optional[str] = None
     source_manual_id: Optional[uuid.UUID] = None
+    library_node_id: Optional[uuid.UUID] = None
     page_reference: Optional[int] = None
     confidence_score: Optional[int] = None
     is_critical: bool

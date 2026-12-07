@@ -13,7 +13,7 @@ from app.deps import get_current_user, require_role
 from app.models.user import User, UserRole
 from app.models.vessel import VesselProject, VesselProjectUser
 from app.schemas.vessel import VesselCreate, VesselListResponse, VesselResponse, VesselUpdate
-from app.services.vessel_library import ensure_vessel_library_baseline
+from app.services.vessel_library import ensure_vessel_library_baseline, invalidate_vessel_library_cache
 
 router = APIRouter()
 
@@ -156,6 +156,7 @@ async def update_vessel(
     await db.commit()
     await db.refresh(vessel)
     if vessel_data.vessel_type:
+        invalidate_vessel_library_cache(current_user.tenant_id)
         await ensure_vessel_library_baseline(
             db=db,
             tenant_id=current_user.tenant_id,

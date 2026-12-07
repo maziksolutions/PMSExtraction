@@ -407,12 +407,12 @@ async def sync_vessel_components_from_library(
         vessel_type_name=vessel.vessel_type,
         skip_deleted_library_keys=False,
     )
-    if result.get("added") or result.get("deduplicated"):
+    if result.get("added") or result.get("linked"):
         await db.commit()
     return {
         "added": result.get("added", 0),
         "skipped": result.get("skipped", 0),
-        "deduplicated": result.get("deduplicated", 0),
+        "linked": result.get("linked", 0),
         "message": result.get("message"),
     }
 
