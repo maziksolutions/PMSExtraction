@@ -71,33 +71,33 @@ export function FilterableDropdown({
       <button
         type="button"
         onClick={() => setIsOpen(!isOpen)}
-        className={`flex items-center justify-between w-full rounded border border-slate-700 bg-slate-800 px-2 py-1 text-xs text-slate-200 focus:border-sky-500 focus:outline-none focus:ring-1 focus:ring-sky-500/50 hover:bg-slate-750 transition-colors text-left ${className}`}
+        className={`flex items-center justify-between w-full rounded border border-[#efc5d3] bg-[#fff3f7] px-2 py-1 text-xs text-[#4b1528] focus:border-[#d4537e] focus:outline-none focus:ring-1 focus:ring-[#d4537e]/40 hover:bg-[#f7dce6] transition-colors text-left ${className}`}
       >
         <span className="truncate">{selectedLabel || placeholder}</span>
-        <ChevronDown className={`h-3 w-3 text-slate-400 shrink-0 ml-1.5 transition-transform ${isOpen ? 'rotate-180' : ''}`} />
+        <ChevronDown className={`h-3 w-3 text-[#72243e] shrink-0 ml-1.5 transition-transform ${isOpen ? 'rotate-180' : ''}`} />
       </button>
 
       {/* Dropdown Menu */}
       {isOpen && (
-        <div className={`absolute left-0 mt-1 z-50 rounded-lg border border-slate-750 bg-slate-900 shadow-xl overflow-hidden flex flex-col max-h-60 ${menuWidthClassName}`}>
+        <div className={`absolute left-0 mt-1 z-50 rounded-lg border border-[#efc5d3] bg-[#fffdfd] shadow-xl overflow-hidden flex flex-col max-h-60 ${menuWidthClassName}`}>
           {/* Search box inside dropdown */}
-          <div className="relative border-b border-slate-800 p-1.5 shrink-0 bg-slate-950/40">
-            <Search className="absolute left-3 top-2.5 h-3 w-3 text-slate-500" />
+          <div className="relative border-b border-[#efc5d3] p-1.5 shrink-0 bg-[#fff3f7]">
+            <Search className="absolute left-3 top-2.5 h-3 w-3 text-[#8f4a64]" />
             <input
               ref={searchInputRef}
               type="text"
               placeholder="Search..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="w-full rounded border border-slate-850 bg-slate-950/80 pl-7 pr-6 py-1 text-xs text-slate-200 placeholder-slate-500 focus:border-sky-600 focus:outline-none transition-colors"
+              className="w-full rounded border border-[#efc5d3] bg-[#fffdfd] pl-7 pr-6 py-1 text-xs text-[#4b1528] placeholder-[#b6778e] focus:border-[#d4537e] focus:outline-none transition-colors"
             />
             {search && (
               <button
                 type="button"
                 onClick={() => setSearch('')}
-                className="absolute right-3 top-2 rounded hover:bg-slate-800 p-0.5"
+                className="absolute right-3 top-2 rounded hover:bg-[#f2cddc] p-0.5"
               >
-                <X className="h-3 w-3 text-slate-500 hover:text-slate-300" />
+                <X className="h-3 w-3 text-[#8f4a64] hover:text-[#4b1528]" />
               </button>
             )}
           </div>
@@ -105,7 +105,7 @@ export function FilterableDropdown({
           {/* Scrollable list */}
           <div className="overflow-y-auto flex-1 py-1">
             {filteredOptions.length === 0 ? (
-              <div className="py-3 px-3 text-center text-[10px] text-slate-500 italic">
+              <div className="py-3 px-3 text-center text-[10px] text-[#8f4a64] italic">
                 No components found
               </div>
             ) : (
@@ -118,8 +118,8 @@ export function FilterableDropdown({
                     onClick={() => handleSelect(opt.value)}
                     className={`w-full text-left px-3 py-1.5 text-xs transition-colors truncate ${
                       isSelected
-                        ? 'bg-sky-600/20 text-sky-400 font-bold'
-                        : 'text-slate-300 hover:bg-slate-800 hover:text-slate-100'
+                        ? 'bg-[#d4537e] text-[#fffdfd] font-semibold'
+                        : 'text-[#72243e] hover:bg-[#fbeaf0] hover:text-[#4b1528]'
                     }`}
                   >
                     {opt.label}

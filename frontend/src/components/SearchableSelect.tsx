@@ -105,9 +105,9 @@ export const SearchableSelect: React.FC<SearchableSelectProps> = ({
       </div>
 
       {isOpen && (
-        <div className={`absolute left-0 top-full z-50 mt-1 rounded-xl border border-slate-750 bg-slate-900 p-1.5 shadow-2xl backdrop-blur-md ${menuWidthClassName || 'right-0 w-full'}`}>
+        <div className={`absolute left-0 top-full z-50 mt-1 rounded-xl border border-[#efc5d3] bg-[#fffdfd] p-1.5 shadow-2xl ${menuWidthClassName || 'right-0 w-full'}`}>
           <div className="relative mb-1.5">
-            <Search className="absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-400" />
+            <Search className="absolute left-2.5 top-2 h-3.5 w-3.5 text-[#8f4a64]" />
             <input
               type="text"
               value={search}
@@ -116,14 +116,14 @@ export const SearchableSelect: React.FC<SearchableSelectProps> = ({
                 if (allowCustom) onChange(e.target.value)
               }}
               placeholder={searchPlaceholder}
-              className="w-full rounded-lg border border-slate-700 bg-slate-800 py-1.5 pl-8 pr-7 text-xs text-white placeholder-slate-500 focus:border-sky-500 focus:outline-none"
+              className="w-full rounded-lg border border-[#efc5d3] bg-[#fff3f7] py-1.5 pl-8 pr-7 text-xs text-[#4b1528] placeholder-[#b6778e] focus:border-[#d4537e] focus:outline-none"
               autoFocus
             />
             {search && (
               <button
                 type="button"
                 onClick={() => setSearch('')}
-                className="absolute right-2 top-2 text-slate-400 hover:text-white p-0.5"
+                className="absolute right-2 top-2 text-[#8f4a64] hover:text-[#4b1528] p-0.5"
                 title="Clear filter"
               >
                 <X className="h-3 w-3" />
@@ -133,9 +133,9 @@ export const SearchableSelect: React.FC<SearchableSelectProps> = ({
 
           <div className="max-h-60 overflow-y-auto space-y-0.5 custom-scrollbar">
             {filteredOptions.length === 0 ? (
-              <div className="px-3 py-3 text-xs text-slate-500 text-center">
+              <div className="px-3 py-3 text-xs text-[#8f4a64] text-center">
                 {allowCustom && search.trim() ? (
-                  <span>Using custom value: &quot;<strong className="text-sky-300">{search}</strong>&quot;</span>
+                  <span>Using custom value: &quot;<strong className="text-[#72243e]">{search}</strong>&quot;</span>
                 ) : (
                   'No matching results'
                 )}
@@ -153,12 +153,12 @@ export const SearchableSelect: React.FC<SearchableSelectProps> = ({
                   }}
                   className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors ${
                     opt.value === value
-                      ? 'bg-sky-600/30 text-sky-200 font-semibold'
-                      : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+                      ? 'bg-[#d4537e] text-[#fffdfd] font-semibold'
+                      : 'text-[#72243e] hover:bg-[#fbeaf0] hover:text-[#4b1528]'
                   }`}
                 >
                   <span className="truncate pr-2">{opt.label}</span>
-                  {opt.value === value && <span className="text-[10px] text-sky-400 font-mono shrink-0">Selected</span>}
+                  {opt.value === value && <span className="text-[10px] text-[#fff3f7] font-mono shrink-0">Selected</span>}
                 </button>
               ))
             )}

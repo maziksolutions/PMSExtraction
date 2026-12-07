@@ -2001,7 +2001,7 @@ const ManualReview: React.FC = () => {
                     </td>
                     <td className="px-3 py-3 whitespace-nowrap">
                       <span
-                        className="inline-flex items-center justify-center rounded px-2 py-0.5 text-xs font-bold font-mono bg-sky-950/60 text-sky-300 border border-sky-700/50 shadow-xs"
+                        className="inline-flex items-center justify-center rounded px-2 py-0.5 text-xs font-bold font-mono bg-[#fbeaf0] text-[#4b1528] border border-[#ed93b1] shadow-xs"
                         title={`Manual Sequence #${m.sequence_number ?? mIdx + 1} (Upload Order)`}
                       >
                         #{m.sequence_number ?? mIdx + 1}
