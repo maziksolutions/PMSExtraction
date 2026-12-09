@@ -257,10 +257,13 @@ function extractPageAndSourceRef(
   if (!description) {
     return { page: defaultPage, source: defaultSource }
   }
-  const footerMatch = description.match(/(?:\/\*-?\s*|[-#*]\s*)?Source\s+References?(?:\s*:)?([\s\S]*)$/i)
+  const footerMatch = description.match(/(?:^|\n)(?:\/\*-?\s*|[-#*•]\s*)?Source\s+References?(?:\s*:)?([\s\S]*)$/i)
+  const hasExplicitHeader = Boolean(footerMatch)
   const textToScan = footerMatch ? footerMatch[1] : description
   const entries: string[] = []
   let foundPage: number | null = null
+
+  const normalizePageSpec = (raw: string) => raw.replace(/–/g, '-').replace(/\s+/g, '')
 
   for (const line of textToScan.split('\n')) {
     let clean = line.replace(/^(?:\/\*-?\s*|[-*•]\s*)+/, '').trim()
@@ -269,23 +272,35 @@ function extractPageAndSourceRef(
       clean = clean.replace(/^Source\s+References?(?:\s*:)?\s*/i, '').trim()
       if (!clean) continue
     }
-    const fullMatch = clean.match(/^(.+?)\s*\((?:p(?:age)?\.?\s*)(\d+)\)$/i)
+    const fullMatch =
+      clean.match(/^(.+?)\s*\(\s*(?:pp?\.?|pages?)\s*(\d+(?:\s*[-–,]\s*\d+)*)\s*\)$/i) ||
+      clean.match(/^(.+?)\s*\(\s*(\d+(?:\s*[-–,]\s*\d+)*)\s*\)$/) ||
+      clean.match(/^(.+?)\s+(?:pp?\.?|pages?)\s*(\d+(?:\s*[-–,]\s*\d+)*)$/i)
     if (fullMatch) {
-      const pageNum = parseInt(fullMatch[2], 10)
-      entries.push(`${fullMatch[1].trim()} (p.${pageNum})`)
-      if (foundPage === null) {
-        foundPage = pageNum
+      const pageSpec = normalizePageSpec(fullMatch[2])
+      const firstNum = pageSpec.match(/\d+/)
+      entries.push(`${fullMatch[1].trim()} (p.${pageSpec})`)
+      if (foundPage === null && firstNum) {
+        foundPage = parseInt(firstNum[0], 10)
       }
       continue
     }
-    const pageOnlyMatch = clean.match(/^\(?\s*p(?:age)?\.?\s*(\d+)\)?$/i)
-    if (pageOnlyMatch && currentPdf) {
-      const pageNum = parseInt(pageOnlyMatch[1], 10)
-      entries.push(`${currentPdf.trim()} (p.${pageNum})`)
-      if (foundPage === null) {
-        foundPage = pageNum
+    const pageOnlyMatch = clean.match(/^\(?\s*(?:pp?\.?|pages?)?\s*(\d+(?:\s*[-–,]\s*\d+)*)\s*\)?$/i)
+    if (pageOnlyMatch) {
+      const pageSpec = normalizePageSpec(pageOnlyMatch[1])
+      const firstNum = pageSpec.match(/\d+/)
+      if (currentPdf) {
+        entries.push(`${currentPdf.trim()} (p.${pageSpec})`)
+      } else if (hasExplicitHeader) {
+        entries.push(`p.${pageSpec}`)
+      }
+      if (foundPage === null && firstNum) {
+        foundPage = parseInt(firstNum[0], 10)
       }
       continue
+    }
+    if (hasExplicitHeader) {
+      entries.push(clean)
     }
   }
 
@@ -294,6 +309,9 @@ function extractPageAndSourceRef(
       page: foundPage ?? defaultPage,
       source: entries.join('; '),
     }
+  }
+  if (hasExplicitHeader) {
+    return { page: defaultPage, source: null }
   }
   return { page: defaultPage, source: defaultSource }
 }

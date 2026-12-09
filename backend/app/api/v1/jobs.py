@@ -38,7 +38,9 @@ from app.services.job_naming import (
     append_source_references_to_description,
     build_canonical_job_name,
     extract_reference_entries_from_description,
+    has_source_reference_section,
     split_reference_entries,
+    strip_source_reference_footer,
     summarize_reference_entries,
 )
 from app.services.upload_security import validate_uploaded_file_bytes
@@ -179,13 +181,19 @@ async def _component_name_for_job(db: AsyncSession, component_id: uuid.UUID | No
     return component.component_name if component else None
 
 
-async def _apply_job_name_and_references(db: AsyncSession, job: Job) -> None:
+async def _apply_job_name_and_references(
+    db: AsyncSession,
+    job: Job,
+    *,
+    authoritative_description: bool = False,
+) -> None:
     component_name = await _component_name_for_job(db, job.component_id)
     reference_entries = split_reference_entries(
         pdf_reference=job.pdf_reference,
         page_reference=job.page_reference,
         source_reference=job.source_reference,
         description=job.job_description,
+        authoritative_description=authoritative_description,
     )
     resolved_name = await build_canonical_job_name(
         db,
@@ -208,8 +216,10 @@ async def _apply_job_name_and_references(db: AsyncSession, job: Job) -> None:
             """), {"job_id": job.id, "original_job_name": job.job_name})
         job.job_name = resolved_name
     pdf_reference, primary_page, source_reference = summarize_reference_entries(reference_entries)
-    job.pdf_reference = pdf_reference
-    job.page_reference = primary_page
+    if pdf_reference is not None or not authoritative_description:
+        job.pdf_reference = pdf_reference
+    if primary_page is not None or not authoritative_description:
+        job.page_reference = primary_page
     job.source_reference = source_reference
     job.job_description = append_source_references_to_description(job.job_description, reference_entries)
     db.add(job)
@@ -1004,19 +1014,20 @@ async def update_job(
         )
         job.performing_rank = normalize_rank_name(inferred_rank)
 
-    if "job_description" in update_data and job.job_description:
+    authoritative_description = "job_description" in update_data and has_source_reference_section(job.job_description)
+    if authoritative_description and job.job_description:
         desc_entries = extract_reference_entries_from_description(
             job.job_description,
             default_pdf=job.pdf_reference,
         )
-        if desc_entries:
-            pdf_ref, prim_page, src_ref = summarize_reference_entries(desc_entries)
-            if pdf_ref:
-                job.pdf_reference = pdf_ref
-            if prim_page is not None:
-                job.page_reference = prim_page
-            if src_ref:
-                job.source_reference = src_ref
+        pdf_ref, prim_page, src_ref = summarize_reference_entries(desc_entries)
+        if pdf_ref:
+            job.pdf_reference = pdf_ref
+        if prim_page is not None:
+            job.page_reference = prim_page
+        job.source_reference = src_ref
+    elif "source_reference" in update_data and "job_description" not in update_data:
+        job.job_description = strip_source_reference_footer(job.job_description)
 
     db.add(job)
 
@@ -1040,7 +1051,11 @@ async def update_job(
     await db.commit()
     if feedback_id:
         await schedule_feedback_learning(feedback_id)
-    await _apply_job_name_and_references(db, job)
+    await _apply_job_name_and_references(
+        db,
+        job,
+        authoritative_description=authoritative_description,
+    )
     await db.commit()
     await db.refresh(job)
     await _run_job_side_effects(

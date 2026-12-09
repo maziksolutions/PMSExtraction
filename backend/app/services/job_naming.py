@@ -135,7 +135,25 @@ _GENERIC_COMPONENT_LABELS = {
     "component",
     "unknown component",
 }
-_REF_RE = re.compile(r"^\s*(.+?)\s*\((?:p(?:age)?\.?\s*)(\d+)\)\s*$", re.I)
+_REF_RE = re.compile(
+    r"^\s*(.+?)\s*\(\s*(?:pp?\.?|pages?)\s*(\d+(?:\s*[-–,]\s*\d+)*)\s*\)\s*$",
+    re.I,
+)
+_REF_PLAIN_PARENS_RE = re.compile(
+    r"^\s*(.+?)\s*\(\s*(\d+(?:\s*[-–,]\s*\d+)*)\s*\)\s*$"
+)
+_REF_NO_PARENS_RE = re.compile(
+    r"^\s*(.+?)\s+(?:pp?\.?|pages?)\s*(\d+(?:\s*[-–,]\s*\d+)*)\s*$",
+    re.I,
+)
+_PAGE_ONLY_RE = re.compile(
+    r"^\(?\s*(?:pp?\.?|pages?)?\s*(\d+(?:\s*[-–,]\s*\d+)*)\s*\)?$",
+    re.I,
+)
+_SOURCE_HEADER_RE = re.compile(
+    r"(?:^|\n+)(?:/\*-?\s*|[-#*•]\s*)*Source\s+References?(?:\s*:)?",
+    re.I,
+)
 _FOOTER_SPLIT_RE = re.compile(
     r"\n+(?:/\*-?\s*|[-#*•]\s*)*Source\s+References?(?:\s*:)?",
     re.I,
@@ -286,17 +304,26 @@ def _join_body_parts(parts: Sequence[str]) -> str:
     return ", ".join(unique_parts[:-1]) + f", and {unique_parts[-1]}"
 
 
+def _normalize_page_spec(raw: str) -> str:
+    return re.sub(r"\s+", "", raw.replace("–", "-"))
+
+
+def has_source_reference_section(text: str | None) -> bool:
+    return bool(text and _SOURCE_HEADER_RE.search(text))
+
+
 def extract_reference_entries_from_description(
     text: str | None,
     default_pdf: str | None = None,
 ) -> list[str]:
-    """Extracts reference entries (e.g. 'Manual.pdf (p.15)') directly from description footer or body lines."""
+    """Extracts reference entries (e.g. 'Manual.pdf (p.15)') from description footer or body lines."""
     if not text:
         return []
 
     entries: list[str] = []
-    match = _FOOTER_SPLIT_RE.search(text)
-    section = text[match.start():] if match else text
+    header_match = _SOURCE_HEADER_RE.search(text)
+    has_explicit_header = header_match is not None
+    section = text[header_match.start():] if header_match else text
 
     for line in section.split("\n"):
         line_clean = re.sub(r"^(?:/\*-?\s*|[-*•]\s*)+", "", line.strip()).strip()
@@ -307,15 +334,22 @@ def extract_reference_entries_from_description(
             if not line_clean:
                 continue
 
-        m = _REF_RE.match(line_clean)
+        m = _REF_RE.match(line_clean) or _REF_PLAIN_PARENS_RE.match(line_clean) or _REF_NO_PARENS_RE.match(line_clean)
         if m:
-            entries.append(f"{m.group(1).strip()} (p.{m.group(2)})")
+            entries.append(f"{m.group(1).strip()} (p.{_normalize_page_spec(m.group(2))})")
             continue
 
-        page_only_m = re.match(r"^\(?\s*p(?:age)?\.?\s*(\d+)\)?$", line_clean, re.I)
-        if page_only_m and default_pdf:
-            entries.append(f"{default_pdf.strip()} (p.{page_only_m.group(1)})")
+        page_only_m = _PAGE_ONLY_RE.match(line_clean)
+        if page_only_m:
+            pages_spec = _normalize_page_spec(page_only_m.group(1))
+            if default_pdf:
+                entries.append(f"{default_pdf.strip()} (p.{pages_spec})")
+            elif has_explicit_header:
+                entries.append(f"p.{pages_spec}")
             continue
+
+        if has_explicit_header:
+            entries.append(line_clean)
 
     return _unique_nonempty(entries)
 
@@ -326,6 +360,7 @@ def split_reference_entries(
     page_reference: int | None = None,
     source_reference: str | None = None,
     description: str | None = None,
+    authoritative_description: bool = False,
 ) -> list[str]:
     entries: list[str] = []
     seen_pdfs: set[str] = set()
@@ -339,6 +374,9 @@ def split_reference_entries(
             seen_pdfs.add(m.group(1).strip().lower())
         else:
             seen_pdfs.add(de.strip().lower())
+
+    if authoritative_description and has_source_reference_section(description):
+        return _unique_nonempty(entries)
 
     # 2. Check source_reference for any manuals not already covered by description
     raw_source = (source_reference or "").strip()
@@ -379,9 +417,17 @@ def summarize_reference_entries(entries: Sequence[str]) -> tuple[str | None, int
         match = _REF_RE.match(entry)
         if match:
             pdf_names.append(match.group(1).strip())
-            pages.append(int(match.group(2)))
+            first_num = re.search(r"\d+", match.group(2))
+            if first_num:
+                pages.append(int(first_num.group(0)))
         else:
-            pdf_names.append(entry)
+            page_only_m = _PAGE_ONLY_RE.match(entry)
+            if page_only_m:
+                first_num = re.search(r"\d+", page_only_m.group(1))
+                if first_num:
+                    pages.append(int(first_num.group(0)))
+            elif entry.lower().endswith((".pdf", ".doc", ".docx", ".xls", ".xlsx")):
+                pdf_names.append(entry)
 
     pdf_reference = "; ".join(_unique_nonempty(pdf_names)) or None
     primary_page = min(pages) if pages else None
