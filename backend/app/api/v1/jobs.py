@@ -447,7 +447,7 @@ async def list_jobs(
     from sqlalchemy import func as _func
     from app.models.component import Component
     from app.models.ingestion import Manual
-    vessel = await _get_vessel_or_404(vessel_id, db)
+    await _get_vessel_or_404(vessel_id, db)
     if _should_run_job_maintenance(vessel_id):
         await _restore_soft_deleted_manual_jobs_if_vessel_empty(
             db,
@@ -587,13 +587,6 @@ async def list_jobs(
     if component_ids:
         component_result = await db.execute(select(Component).where(Component.id.in_(component_ids)))
         component_lookup = {component.id: component for component in component_result.scalars().all()}
-    from app.services.component_code_lookup import get_component_code_map
-    component_code_map = await get_component_code_map(
-        db,
-        tenant_id=current_user.tenant_id,
-        vessel_type=vessel.vessel_type,
-        components=list(component_lookup.values()),
-    )
     if manual_ids:
         manual_result = await db.execute(select(Manual).where(Manual.id.in_(manual_ids)))
         manual_lookup = {manual.id: manual for manual in manual_result.scalars().all()}
@@ -639,7 +632,6 @@ async def list_jobs(
         payload.update(
             {
                 "component_name": component.component_name if component else None,
-                "component_code": component_code_map.get(component.id) if component else None,
                 "component_maker": component.maker if component else None,
                 "component_model": component.model if component else None,
                 "source_manual_name": manual.original_filename if manual else None,
@@ -677,7 +669,6 @@ async def export_jobs(
     from app.models.ingestion import Manual
 
     vessel = await _get_vessel_or_404(vessel_id, db)
-    if _should_run_job_maintenance(vessel_id):
     if _should_run_job_maintenance(vessel_id):
         await _restore_soft_deleted_manual_jobs_if_vessel_empty(
             db,

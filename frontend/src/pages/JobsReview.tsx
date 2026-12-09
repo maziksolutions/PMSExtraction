@@ -12,7 +12,6 @@ import { ExportProgressModal } from '@/components/common/ExportProgressModal'
 interface ComponentOption {
   id: string
   component_name: string
-  component_code?: string | null
   group1: string
   main_machinery: string
   qc_status?: string
@@ -31,7 +30,6 @@ interface Job {
   job_code: string | null
   component_id: string | null
   component_name?: string | null
-  component_code?: string | null
   component_maker?: string | null
   component_model?: string | null
   job_description: string | null
@@ -375,24 +373,13 @@ function JobEditor({
   const componentFormOptions = useMemo(() => {
     const opts = [{ value: '', label: 'Unmapped' }]
     filteredComponents.forEach((c) => {
-      const codePrefix = c.component_code ? `[${c.component_code}] ` : ''
       opts.push({
         value: c.id,
-        label: `${codePrefix}${c.component_name} (${c.group1 || ''} / ${c.main_machinery || ''})`
+        label: `${c.component_name} (${c.group1 || ''} / ${c.main_machinery || ''})`
       })
     })
     return opts
   }, [filteredComponents])
-
-  const selectedComponentCode = useMemo(() => {
-    if (!form.component_id) return ''
-    const matched = components.find((c) => c.id === form.component_id)
-    if (matched?.component_code) return matched.component_code
-    if (form.component_id === (initial?.component_id ?? '')) {
-      return initial?.component_code ?? ''
-    }
-    return ''
-  }, [components, form.component_id, initial?.component_id, initial?.component_code])
 
   React.useEffect(() => {
     const channel = new BroadcastChannel('job-editor-channel')
@@ -483,16 +470,6 @@ function JobEditor({
             placeholder="Unmapped"
             className="px-3 py-2 text-sm text-white bg-slate-800 border-slate-700"
             menuWidthClassName="w-full sm:w-[400px]"
-          />
-        </div>
-        <div>
-          <label className="mb-1 block text-xs text-slate-400">Ship Component Code</label>
-          <input
-            type="text"
-            value={selectedComponentCode || '-'}
-            readOnly
-            className="w-full rounded-lg border border-slate-700/70 bg-slate-900/70 px-3 py-2 font-mono text-sm text-sky-300 focus:outline-none cursor-default"
-            title="Derived from Component Structure Library"
           />
         </div>
         <div>
@@ -1550,7 +1527,6 @@ const JobsReview: React.FC = () => {
                   <th className="w-8 px-4 py-3"><input type="checkbox" checked={selectedIds.size === jobs.length && jobs.length > 0} onChange={(e) => setSelectedIds(e.target.checked ? new Set(jobs.map((job) => job.id)) : new Set())} className="h-3.5 w-3.5 rounded" /></th>
                   <th className="px-4 py-3">{renderSortHeader('Job Name', 'job_name')}</th>
                   <th className="px-4 py-3">{renderSortHeader('Component', 'component')}</th>
-                  <th className="px-4 py-3 whitespace-nowrap">Ship Component Code</th>
                   <th className="px-4 py-3">{renderSortHeader('Code', 'job_code')}</th>
                   <th className="px-4 py-3">Procedure</th>
                   <th className="px-4 py-3">{renderSortHeader('Frequency', 'frequency')}</th>
@@ -1607,16 +1583,6 @@ const JobsReview: React.FC = () => {
                           className="w-[240px] px-2 py-1 text-slate-200 bg-slate-800 border-slate-700"
                           menuWidthClassName="w-[300px]"
                         />
-                      </td>
-                      <td className="px-4 py-3 whitespace-nowrap font-mono text-xs text-sky-300">
-                        {(() => {
-                          const activeCompId = edits[job.id]?.component_id ?? job.component_id
-                          if (!activeCompId) return '-'
-                          if (edits[job.id]?.component_id !== undefined) {
-                            return componentOptions.find((c) => c.id === activeCompId)?.component_code || '-'
-                          }
-                          return job.component_code || componentOptions.find((c) => c.id === activeCompId)?.component_code || '-'
-                        })()}
                       </td>
                       <td className="px-4 py-3 whitespace-nowrap font-mono text-xs text-slate-400">
                         <input
