@@ -358,8 +358,20 @@ async def list_components(
             components=paged_components,
             db=db,
         )
+    from app.services.component_code_lookup import get_component_code_map
+    component_code_map = await get_component_code_map(
+        db,
+        tenant_id=current_user.tenant_id,
+        vessel_type=vessel.vessel_type,
+        components=paged_components,
+    )
+    items = []
+    for c in paged_components:
+        item = ComponentOut.model_validate(c).model_dump()
+        item["component_code"] = component_code_map.get(c.id)
+        items.append(item)
     return {
-        "items": [ComponentOut.model_validate(c) for c in paged_components],
+        "items": items,
         "page": page,
         "page_size": page_size,
         "total": total,

@@ -247,7 +247,7 @@ async def list_spare_source_files(
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> dict[str, Any]:
     from app.models.ingestion import Manual
-    await _get_vessel_or_404(vessel_id, db)
+    vessel = await _get_vessel_or_404(vessel_id, db)
     result = await db.execute(
         select(Manual.original_filename)
         .join(Spare, Spare.source_manual_id == Manual.id)
@@ -284,7 +284,7 @@ async def list_spares(
     from sqlalchemy import func as _func, or_
     from app.models.component import Component
     from app.models.ingestion import Manual
-    await _get_vessel_or_404(vessel_id, db)
+    vessel = await _get_vessel_or_404(vessel_id, db)
     base_where = [
         Spare.vessel_id == vessel_id,
         Spare.tenant_id == current_user.tenant_id,
@@ -384,6 +384,13 @@ async def list_spares(
     if component_ids:
         component_result = await db.execute(select(Component).where(Component.id.in_(component_ids)))
         component_lookup = {component.id: component for component in component_result.scalars().all()}
+    from app.services.component_code_lookup import get_component_code_map
+    component_code_map = await get_component_code_map(
+        db,
+        tenant_id=current_user.tenant_id,
+        vessel_type=vessel.vessel_type,
+        components=list(component_lookup.values()),
+    )
     if manual_ids:
         manual_result = await db.execute(
             select(Manual).where(Manual.id.in_(manual_ids), Manual.is_deleted == False)
@@ -405,6 +412,7 @@ async def list_spares(
         payload.update(
             {
                 "component_name": component_name,
+                "component_code": component_code_map.get(component.id) if component else None,
                 "component_maker": component.maker if component else None,
                 "component_model": component.model if component else None,
                 "source_manual_name": manual_name,
@@ -652,7 +660,7 @@ async def create_spare(
     current_user: Annotated[User, Depends(get_current_user)],
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> SpareOut:
-    await _get_vessel_or_404(vessel_id, db)
+    vessel = await _get_vessel_or_404(vessel_id, db)
     data = body.model_dump()
     if data.get("part_name"):
         c_name, c_spec = separate_spare_name_and_spec(data.get("part_name"), data.get("specification"))
@@ -721,7 +729,7 @@ async def update_spare(
     current_user: Annotated[User, Depends(get_current_user)],
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> SpareOut:
-    await _get_vessel_or_404(vessel_id, db)
+    vessel = await _get_vessel_or_404(vessel_id, db)
     result = await db.execute(
         select(Spare).where(
             Spare.id == spare_id, Spare.vessel_id == vessel_id, Spare.is_deleted == False
@@ -1083,7 +1091,7 @@ async def trigger_spare_extraction(
     current_user: Annotated[User, Depends(get_current_user)],
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> dict[str, Any]:
-    await _get_vessel_or_404(vessel_id, db)
+    vessel = await _get_vessel_or_404(vessel_id, db)
     from app.models.ingestion import Manual
 
     result = await db.execute(
@@ -1142,7 +1150,7 @@ async def snip_extract_spares(
     image: UploadFile = File(...),
     page_number: Optional[int] = Form(None),
 ) -> dict[str, Any]:
-    await _get_vessel_or_404(vessel_id, db)
+    vessel = await _get_vessel_or_404(vessel_id, db)
     image_bytes = await image.read()
     if not image_bytes:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Image file is empty")
@@ -1187,7 +1195,7 @@ async def snip_save_spares(
     current_user: Annotated[User, Depends(get_current_user)],
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> dict[str, Any]:
-    await _get_vessel_or_404(vessel_id, db)
+    vessel = await _get_vessel_or_404(vessel_id, db)
     records: list[dict[str, Any]] = body.get("records", [])
     source_manual_id_str: Optional[str] = body.get("source_manual_id")
     page_number: Optional[int] = body.get("page_number")
@@ -1875,7 +1883,7 @@ async def import_qc_review(
     from app.models.component import Component
     from app.models.job import Job
 
-    await _get_vessel_or_404(vessel_id, db)
+    vessel = await _get_vessel_or_404(vessel_id, db)
 
     content = await file.read()
     try:
@@ -2058,7 +2066,7 @@ async def import_spares(
     from app.models.component import Component
     from app.models.spare import Spare
     
-    await _get_vessel_or_404(vessel_id, db)
+    vessel = await _get_vessel_or_404(vessel_id, db)
     content = await file.read()
     filename = (file.filename or "").lower()
     validate_uploaded_file_bytes(

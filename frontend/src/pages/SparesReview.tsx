@@ -13,6 +13,7 @@ import { ExportProgressModal } from '@/components/common/ExportProgressModal'
 interface ComponentOption {
   id: string
   component_name: string
+  component_code?: string | null
   group1: string
   group2: string
   main_machinery: string
@@ -34,6 +35,7 @@ interface Spare {
   spare_model?: string | null
   component_id: string | null
   component_name?: string | null
+  component_code?: string | null
   component_maker?: string | null
   component_model?: string | null
   source_manual_id: string | null
@@ -245,10 +247,25 @@ function SpareEditorModal({
               <option value="">Unmapped</option>
               {components.map((component) => (
                 <option key={component.id} value={component.id}>
-                  {component.component_name} ({component.group1} / {component.main_machinery})
+                  {component.component_code ? `[${component.component_code}] ` : ''}{component.component_name} ({component.group1} / {component.main_machinery})
                 </option>
               ))}
             </select>
+          </div>
+          <div>
+            <label className="mb-1 block text-xs text-slate-400">Ship Component Code</label>
+            <input
+              type="text"
+              value={
+                (form.component_id
+                  ? components.find((c) => c.id === form.component_id)?.component_code ??
+                    (form.component_id === (initialValues?.component_id ?? '') ? initialValues?.component_code : null)
+                  : '') || '-'
+              }
+              readOnly
+              className="w-full rounded-lg border border-slate-700/70 bg-slate-900/70 px-3 py-2 font-mono text-sm text-sky-300 focus:outline-none cursor-default"
+              title="Derived from Component Structure Library"
+            />
           </div>
           <div>
             <label className="mb-1 block text-xs text-slate-400">Criticality</label>
@@ -603,7 +620,10 @@ const SparesReview: React.FC = () => {
   }, [spares, selectedSpare, editingSpare])
 
   const componentFilterOptions = React.useMemo(
-    () => componentOptions.map((c) => ({ value: c.id, label: c.component_name })),
+    () => componentOptions.map((c) => ({
+      value: c.id,
+      label: c.component_code ? `${c.component_name} [${c.component_code}]` : c.component_name,
+    })),
     [componentOptions],
   )
 
@@ -972,6 +992,7 @@ const SparesReview: React.FC = () => {
                   <th className="px-4 py-3">Assembly</th>
                   <th className="px-4 py-3">Assembly Description</th>
                   <th className="px-4 py-3">{renderSortHeader('Component', 'component')}</th>
+                  <th className="px-4 py-3 whitespace-nowrap">Ship Component Code</th>
                   <th className="px-4 py-3">{renderSortHeader('Source', 'page_reference')}</th>
                   <th className="px-4 py-3">{renderSortHeader('Method', 'extraction_method')}</th>
                   <th className="px-4 py-3">{renderSortHeader('Critical', 'criticality')}</th>
@@ -1089,6 +1110,16 @@ const SparesReview: React.FC = () => {
                         className="w-[220px] px-2 py-1 text-slate-200 bg-slate-800 border-slate-700"
                         menuWidthClassName="w-[300px]"
                       />
+                    </td>
+                    <td className="px-4 py-2.5 whitespace-nowrap font-mono text-xs text-sky-300">
+                      {(() => {
+                        const activeCompId = edits[spare.id]?.component_id ?? spare.component_id
+                        if (!activeCompId) return '-'
+                        if (edits[spare.id]?.component_id !== undefined) {
+                          return componentOptions.find((c) => c.id === activeCompId)?.component_code || '-'
+                        }
+                        return spare.component_code || componentOptions.find((c) => c.id === activeCompId)?.component_code || '-'
+                      })()}
                     </td>
                     <td className="px-4 py-2.5">
                       {spare.page_reference != null ? (
