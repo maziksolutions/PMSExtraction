@@ -1634,6 +1634,15 @@ async def export_jobs_qc(
         cr = await db.execute(select(Component).where(Component.id.in_(component_ids)))
         component_lookup = {c.id: c for c in cr.scalars().all()}
 
+    from app.services.component_code_lookup import get_component_code_map
+
+    component_code_map = await get_component_code_map(
+        db,
+        tenant_id=current_user.tenant_id,
+        vessel_type=getattr(vessel, "vessel_type", None) if vessel else None,
+        components=list(component_lookup.values()),
+    )
+
     if manual_ids:
         mr = await db.execute(select(_Manual).where(_Manual.id.in_(manual_ids), _Manual.is_deleted == False))
         for m in mr.scalars().all():
@@ -1672,7 +1681,7 @@ async def export_jobs_qc(
         page_ref_last_updated = {row[0]: row[1] for row in pref_res.all()}
 
     HEADERS = [
-        "ID", "PDF File", "Page", "Component", "Job Name", "Job Code",
+        "ID", "PDF File", "Page", "Component", "Ship Component Code", "Job Name", "Job Code",
         "Frequency", "Frequency Type", "Performing Rank", "Description",
         "Remarks", "Created Date", "Modified Date",
         "Current QC", "Reviewer QC", "Reviewer Notes",
@@ -1712,12 +1721,13 @@ async def export_jobs_qc(
     for r, job in enumerate(jobs, 2):
         comp = component_lookup.get(job.component_id)
         comp_name = comp.component_name if comp else ""
+        comp_code = (component_code_map.get(job.component_id) or "") if job.component_id else ""
         manual = manual_lookup.get(job.source_manual_id) if job.source_manual_id else filename_lookup.get(job.pdf_reference)
         c_date, m_date = _format_manual_dates(manual, page_ref_last_updated)
         pdf_file = manual.original_filename if manual else (job.pdf_reference or "")
         qc_val = (job.qc_status.value if hasattr(job.qc_status, "value") else str(job.qc_status)).lower()
         row_data = [
-            str(job.id), pdf_file, job.page_reference or "", comp_name,
+            str(job.id), pdf_file, job.page_reference or "", comp_name, comp_code,
             job.job_name or "", job.job_code or "", job.frequency or "",
             job.frequency_type.value if job.frequency_type else "",
             job.performing_rank or "", job.job_description or "",

@@ -1313,19 +1313,19 @@ async def snip_save_spares(
 _QC_VALUES = ["accepted", "rejected", "modified", "pending"]
 
 _COMP_HEADERS = [
-    "ID", "PDF File", "Page", "Component Name", "Main Machinery",
+    "ID", "PDF File", "Page", "Component Name", "Ship Component Code", "Main Machinery",
     "Group 1", "Group 2", "Maker", "Model", "Location",
     "Remarks", "Created Date", "Modified Date",
     "Current QC", "Reviewer QC", "Reviewer Notes",
 ]
 _JOB_HEADERS = [
-    "ID", "PDF File", "Page", "Component", "Job Name", "Job Code",
+    "ID", "PDF File", "Page", "Component", "Ship Component Code", "Job Name", "Job Code",
     "Frequency", "Frequency Type", "Performing Rank", "Description",
     "Remarks", "Created Date", "Modified Date",
     "Current QC", "Reviewer QC", "Reviewer Notes",
 ]
 _SPARE_HEADERS = [
-    "ID", "PDF File", "Page", "Component", "Assembly", "Assembly Description",
+    "ID", "PDF File", "Page", "Component", "Ship Component Code", "Assembly", "Assembly Description",
     "Part Name", "Part Number", "Drawing #", "POS", "Specification",
     "Maker", "Spare Model", "Critical",
     "Remarks", "Created Date", "Modified Date",
@@ -1348,8 +1348,10 @@ def _qc_review_workbook(
     component_lookup: dict,
     manual_lookup: dict,
     page_ref_last_updated: dict | None = None,
+    component_code_map: dict | None = None,
 ) -> bytes:
     page_ref_last_updated = page_ref_last_updated or {}
+    component_code_map = component_code_map or {}
     import io
     import openpyxl
     from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
@@ -1447,6 +1449,7 @@ def _qc_review_workbook(
                 manual_name,
                 comp.page_reference or "",
                 comp.component_name or "",
+                component_code_map.get(comp.id) or "",
                 comp.main_machinery or "",
                 comp.group1 or "",
                 comp.group2 or "",
@@ -1514,6 +1517,7 @@ def _qc_review_workbook(
         for job in deduped_jobs:
             comp = component_lookup.get(job.component_id)
             comp_name = comp.component_name if comp else ""
+            comp_code = (component_code_map.get(job.component_id) or "") if job.component_id else ""
             manual = manual_lookup.get(job.source_manual_id)
             c_date, m_date = _format_manual_dates(manual, page_ref_last_updated)
             pdf_name = manual.original_filename if (manual and hasattr(manual, "original_filename")) else (job.pdf_reference or "")
@@ -1522,6 +1526,7 @@ def _qc_review_workbook(
                 pdf_name,
                 job.page_reference or "",
                 comp_name,
+                comp_code,
                 job.job_name or "",
                 job.job_code or "",
                 job.frequency or "",
@@ -1598,6 +1603,7 @@ def _qc_review_workbook(
         for spare in deduped_spares:
             comp = component_lookup.get(spare.component_id)
             comp_name = comp.component_name if comp else ""
+            comp_code = (component_code_map.get(spare.component_id) or "") if spare.component_id else ""
             manual = manual_lookup.get(spare.source_manual_id)
             manual_name = manual.original_filename if (manual and hasattr(manual, "original_filename")) else (manual if isinstance(manual, str) else "")
             formatted_spec = _format_specification_headers(spare.specification) or ""
@@ -1617,6 +1623,7 @@ def _qc_review_workbook(
                 manual_name,
                 spare.page_reference or "",
                 comp_name,
+                comp_code,
                 spare.spare_assembly or "",
                 spare.assembly_description or "",
                 spare.part_name or "",
@@ -1732,6 +1739,15 @@ async def export_spares_qc(
         )
         page_ref_last_updated = {row[0]: row[1] for row in pref_res.all()}
 
+    from app.services.component_code_lookup import get_component_code_map
+
+    component_code_map = await get_component_code_map(
+        db,
+        tenant_id=current_user.tenant_id,
+        vessel_type=getattr(vessel, "vessel_type", None) if vessel else None,
+        components=list(component_lookup.values()),
+    )
+
     xlsx_bytes = _qc_review_workbook(
         vessel_name=vessel_name,
         components=None,
@@ -1740,6 +1756,7 @@ async def export_spares_qc(
         component_lookup=component_lookup,
         manual_lookup=manual_lookup,
         page_ref_last_updated=page_ref_last_updated,
+        component_code_map=component_code_map,
     )
 
     safe_vessel_name = "".join(c if c.isalnum() or c in "-_ " else "_" for c in vessel_name).strip()
@@ -1854,6 +1871,15 @@ async def export_qc_review(
         )
         page_ref_last_updated = {row[0]: row[1] for row in pref_res.all()}
 
+    from app.services.component_code_lookup import get_component_code_map
+
+    component_code_map = await get_component_code_map(
+        db,
+        tenant_id=current_user.tenant_id,
+        vessel_type=getattr(vessel, "vessel_type", None) if vessel else None,
+        components=list(component_lookup.values()),
+    )
+
     xlsx_bytes = _qc_review_workbook(
         vessel_name=vessel_name,
         components=components,
@@ -1862,6 +1888,7 @@ async def export_qc_review(
         component_lookup=component_lookup,
         manual_lookup=manual_lookup,
         page_ref_last_updated=page_ref_last_updated,
+        component_code_map=component_code_map,
     )
 
     safe_name = "".join(c if c.isalnum() or c in "-_ " else "_" for c in vessel_name).strip()

@@ -1716,8 +1716,17 @@ async def export_components_qc(
         )
         page_ref_last_updated = {row[0]: row[1] for row in pref_res.all()}
 
+    from app.services.component_code_lookup import get_component_code_map
+
+    component_code_map = await get_component_code_map(
+        db,
+        tenant_id=current_user.tenant_id,
+        vessel_type=getattr(vessel, "vessel_type", None) if vessel else None,
+        components=components,
+    )
+
     HEADERS = [
-        "ID", "PDF File", "Page", "Component Name", "Main Machinery",
+        "ID", "PDF File", "Page", "Component Name", "Ship Component Code", "Main Machinery",
         "Group 1", "Group 2", "Maker", "Model", "Location",
         "Remarks", "Created Date", "Modified Date",
         "Current QC", "Reviewer QC", "Reviewer Notes",
@@ -1761,7 +1770,7 @@ async def export_components_qc(
         qc_val = (comp.qc_status.value if hasattr(comp.qc_status, "value") else str(comp.qc_status)).lower()
         row_data = [
             str(comp.id), manual_name, comp.page_reference or "",
-            comp.component_name or "", comp.main_machinery or "",
+            comp.component_name or "", component_code_map.get(comp.id) or "", comp.main_machinery or "",
             comp.group1 or "", comp.group2 or "",
             comp.maker or "", comp.model or "", comp.location or "",
             comp.remarks or "", c_date, m_date,
