@@ -353,6 +353,7 @@ const SparesReview: React.FC = () => {
   const [filterMethod, setFilterMethod] = useState('')
   const [filterCritical, setFilterCritical] = useState('')
   const [filterSourceFile, setFilterSourceFile] = useState('')
+  const [filterComponentId, setFilterComponentId] = useState('')
   const [search, setSearch] = useState('')
   const [sortBy, setSortBy] = useState('page_order')
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('asc')
@@ -438,13 +439,14 @@ const SparesReview: React.FC = () => {
   })
 
   const { data, isLoading } = useQuery({
-    queryKey: ['spares', vesselId, filterQC, filterMethod, filterCritical, filterSourceFile, search, sortBy, sortOrder, page, pageSize],
+    queryKey: ['spares', vesselId, filterQC, filterMethod, filterCritical, filterSourceFile, filterComponentId, search, sortBy, sortOrder, page, pageSize],
     queryFn: () => {
       const params: Record<string, string> = {}
       if (filterQC) params.qc_status = filterQC
       if (filterMethod) params.extraction_method = filterMethod
       if (filterCritical) params.is_critical = filterCritical
       if (filterSourceFile) params.pdf_reference = filterSourceFile
+      if (filterComponentId) params.component_id = filterComponentId
       if (search) params.search = search
       params.sort_by = sortBy
       params.sort_order = sortOrder
@@ -599,9 +601,14 @@ const SparesReview: React.FC = () => {
     }
   }, [spares, selectedSpare, editingSpare])
 
+  const componentFilterOptions = React.useMemo(
+    () => componentOptions.map((c) => ({ value: c.id, label: c.component_name })),
+    [componentOptions],
+  )
+
   React.useEffect(() => {
     setPage(1)
-  }, [filterQC, filterMethod, filterCritical, filterSourceFile, search, sortBy, sortOrder, pageSize])
+  }, [filterQC, filterMethod, filterCritical, filterSourceFile, filterComponentId, search, sortBy, sortOrder, pageSize])
 
   const [isExporting, setIsExporting] = useState(false)
   const [exportError, setExportError] = useState<string | null>(null)
@@ -609,13 +616,17 @@ const SparesReview: React.FC = () => {
 
   const activeFiltersSummary = React.useMemo(() => {
     const parts: string[] = []
+    if (filterComponentId) {
+      const compName = componentOptions.find((c) => c.id === filterComponentId)?.component_name ?? filterComponentId
+      parts.push(`Component: ${compName}`)
+    }
     if (filterSourceFile) parts.push(`Source Manual: ${filterSourceFile}`)
     if (filterQC) parts.push(`QC Status: ${filterQC}`)
     if (filterMethod) parts.push(`Method: ${filterMethod}`)
     if (filterCritical) parts.push(`Critical: ${filterCritical}`)
     if (search) parts.push(`Search: "${search}"`)
     return parts.length > 0 ? parts.join(' • ') : 'All Spares (No Filter Active)'
-  }, [filterSourceFile, filterQC, filterMethod, filterCritical, search])
+  }, [filterComponentId, componentOptions, filterSourceFile, filterQC, filterMethod, filterCritical, search])
 
   const handleQcExport = async () => {
     setIsExporting(true)
@@ -623,6 +634,7 @@ const SparesReview: React.FC = () => {
     setExportSuccess(false)
     try {
       const params: Record<string, string> = {}
+      if (filterComponentId) params.component_id = filterComponentId
       if (filterSourceFile) params.pdf_reference = filterSourceFile
       if (filterQC) params.qc_status = filterQC
       if (filterMethod) params.extraction_method = filterMethod
@@ -872,6 +884,15 @@ const SparesReview: React.FC = () => {
           </select>
           <div className="w-56">
             <SearchableSelect
+              options={componentFilterOptions}
+              value={filterComponentId}
+              onChange={setFilterComponentId}
+              placeholder="All Components"
+              allowCustom={false}
+            />
+          </div>
+          <div className="w-56">
+            <SearchableSelect
               options={sourceFilesQuery.data ?? []}
               value={filterSourceFile}
               onChange={setFilterSourceFile}
@@ -898,13 +919,14 @@ const SparesReview: React.FC = () => {
             <option value="asc">Ascending</option>
             <option value="desc">Descending</option>
           </select>
-          {(filterQC || filterMethod || filterCritical || filterSourceFile || search || sortBy !== 'page_order' || sortOrder !== 'asc') && (
+          {(filterQC || filterMethod || filterCritical || filterSourceFile || filterComponentId || search || sortBy !== 'page_order' || sortOrder !== 'asc') && (
             <button
               onClick={() => {
                 setFilterQC('')
                 setFilterMethod('')
                 setFilterCritical('')
                 setFilterSourceFile('')
+                setFilterComponentId('')
                 setSearch('')
                 setSortBy('part_name')
                 setSortOrder('asc')
