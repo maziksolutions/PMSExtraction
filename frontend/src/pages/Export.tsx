@@ -292,10 +292,10 @@ const Export: React.FC = () => {
       {/* ── QC Review Export ── */}
       <div className="rounded-xl border border-violet-800 bg-violet-900/10 p-5 space-y-4">
         <div className="flex items-start gap-3">
-          <ClipboardList className="mt-0.5 h-5 w-5 shrink-0 text-violet-400" />
+          <ClipboardList className="mt-0.5 h-5 w-5 shrink-0 text-violet-600" />
           <div>
-            <h2 className="text-base font-semibold text-violet-200">QC Review Export</h2>
-            <p className="mt-1 text-sm text-violet-300/70">
+            <h2 className="text-base font-semibold text-slate-100">QC Review Export</h2>
+            <p className="mt-1 text-sm text-slate-300">
               Download an Excel workbook with all extracted Components, Jobs, and Spares — including PDF file name
               and page number for each item. Your team fills in the <strong>Reviewer&nbsp;QC</strong> column
               (accepted&nbsp;/&nbsp;rejected&nbsp;/&nbsp;modified) offline, then uploads the file back to apply the feedback in bulk.
@@ -312,7 +312,7 @@ const Export: React.FC = () => {
             Download QC Review Sheet
           </button>
 
-          <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-violet-700 px-4 py-2 text-sm font-medium text-violet-200 hover:bg-violet-800/40">
+          <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-violet-700 px-4 py-2 text-sm font-medium text-slate-200 hover:bg-violet-800/40">
             <Upload className="h-4 w-4" />
             {qcImportMutation.isPending ? 'Importing…' : 'Import QC Feedback'}
             <input ref={qcImportRef} type="file" accept=".xlsx" className="hidden" onChange={handleQcImport} />

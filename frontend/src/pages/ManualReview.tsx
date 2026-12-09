@@ -1442,7 +1442,7 @@ const ManualReview: React.FC = () => {
             <button
               onClick={() => screenAllMutation.mutate()}
               disabled={isScreening}
-              className="flex items-center gap-1.5 rounded-lg bg-violet-750 border border-violet-700 hover:bg-violet-700 disabled:opacity-60 text-xs font-semibold text-white px-3 py-1.5 transition-colors"
+              className="flex items-center gap-1.5 rounded-lg bg-violet-700 border border-violet-700 hover:bg-violet-600 disabled:opacity-60 text-xs font-semibold text-white px-3 py-1.5 transition-colors"
             >
               {isScreening ? <RefreshCw className="h-3.5 w-3.5 animate-spin" /> : <ScanSearch className="h-3.5 w-3.5" />}
               <span>{isScreening ? `Screening ${screeningData?.done ?? 0}/${screeningData?.total ?? '...'}` : 'Screen All'}</span>
@@ -1451,7 +1451,7 @@ const ManualReview: React.FC = () => {
               <button
                 onClick={() => screenSelectedMutation.mutate()}
                 disabled={isScreening || screenSelectedMutation.isPending}
-                className="flex items-center gap-1.5 rounded-lg bg-violet-650 border border-violet-600 hover:bg-violet-600 disabled:opacity-60 text-xs font-semibold text-white px-3 py-1.5 transition-colors"
+                className="flex items-center gap-1.5 rounded-lg bg-violet-600 border border-violet-600 hover:bg-violet-500 disabled:opacity-60 text-xs font-semibold text-white px-3 py-1.5 transition-colors"
               >
                 <ScanSearch className="h-3.5 w-3.5" />
                 <span>Screen Selected ({selectedIds.size})</span>

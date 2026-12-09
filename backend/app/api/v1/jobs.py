@@ -678,7 +678,6 @@ async def export_jobs(
 
     vessel = await _get_vessel_or_404(vessel_id, db)
     if _should_run_job_maintenance(vessel_id):
-    if _should_run_job_maintenance(vessel_id):
         await _restore_soft_deleted_manual_jobs_if_vessel_empty(
             db,
             vessel_id=vessel_id,
