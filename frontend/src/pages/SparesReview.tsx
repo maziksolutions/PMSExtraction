@@ -4,6 +4,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { CheckCircle, Save, XCircle, FileSearch, ExternalLink, Plus, Pencil, Scissors, Download, Upload, FileDown, Trash2, ArrowUp, ArrowDown } from 'lucide-react'
 import apiClient from '@/api/client'
 import { SearchableSelect } from '@/components/SearchableSelect'
+import { FilterableDropdown } from '@/components/common/FilterableDropdown'
 import ManualPagePreview from '@/components/manuals/ManualPagePreview'
 
 import SnipExtractModal from '@/components/spares/SnipExtractModal'
@@ -1076,17 +1077,18 @@ const SparesReview: React.FC = () => {
                         title={spare.assembly_description ?? spare.spare_assembly ?? ''}
                       />
                     </td>
-                    <td className="px-4 py-2.5">
-                      <select
+                    <td className="px-4 py-2.5" onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
+                      <FilterableDropdown
                         value={edits[spare.id]?.component_id ?? (spare.component_id ?? '')}
-                        onChange={(e) => setEdit(spare.id, 'component_id', e.target.value)}
-                        className="w-[220px] rounded border border-slate-700 bg-slate-800 px-2 py-1 text-xs text-slate-200 focus:border-sky-500 focus:outline-none"
-                      >
-                        <option value="">Unmapped</option>
-                        {componentOptions.map((component) => (
-                          <option key={component.id} value={component.id}>{component.component_name}</option>
-                        ))}
-                      </select>
+                        onChange={(val) => setEdit(spare.id, 'component_id', val)}
+                        options={[
+                          { value: '', label: 'Unmapped' },
+                          ...componentFilterOptions,
+                        ]}
+                        placeholder="Unmapped"
+                        className="w-[220px] px-2 py-1 text-slate-200 bg-slate-800 border-slate-700"
+                        menuWidthClassName="w-[300px]"
+                      />
                     </td>
                     <td className="px-4 py-2.5">
                       {spare.page_reference != null ? (
