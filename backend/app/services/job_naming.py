@@ -364,6 +364,7 @@ def split_reference_entries(
 ) -> list[str]:
     entries: list[str] = []
     seen_pdfs: set[str] = set()
+    seen_entries: set[tuple[str, str | None]] = set()
 
     # 1. Authoritative user edits in description take priority!
     desc_entries = extract_reference_entries_from_description(description, default_pdf=pdf_reference)
@@ -371,31 +372,41 @@ def split_reference_entries(
         entries.append(de)
         m = _REF_RE.match(de)
         if m:
-            seen_pdfs.add(m.group(1).strip().lower())
+            pdf_key = m.group(1).strip().lower()
+            page_spec = _normalize_page_spec(m.group(2)).lower()
+            seen_pdfs.add(pdf_key)
+            seen_entries.add((pdf_key, page_spec))
         else:
-            seen_pdfs.add(de.strip().lower())
+            key = de.strip().lower()
+            seen_pdfs.add(key)
+            seen_entries.add((key, None))
 
     if authoritative_description and has_source_reference_section(description):
         return _unique_nonempty(entries)
 
-    # 2. Check source_reference for any manuals not already covered by description
+    # 2. Check source_reference for any (manual, page) pairs not already covered by description
     raw_source = (source_reference or "").strip()
     if raw_source:
         for part in re.split(r";\s*", raw_source):
             part_clean = part.strip().lstrip("-").strip()
             if part_clean and not re.match(r"^Source\s+References?", part_clean, re.I):
                 m = _REF_RE.match(part_clean)
-                pdf_key = m.group(1).strip().lower() if m else part_clean.lower()
-
-                if pdf_key in seen_pdfs:
-                    continue
-
-                if m and page_reference is not None and pdf_reference and pdf_key == pdf_reference.strip().lower():
-                    entries.append(f"{pdf_reference.strip()} (p.{page_reference})")
-                    seen_pdfs.add(pdf_key)
+                if m:
+                    pdf_name = m.group(1).strip()
+                    page_spec_raw = _normalize_page_spec(m.group(2))
+                    entry_key = (pdf_name.lower(), page_spec_raw.lower())
+                    if entry_key in seen_entries:
+                        continue
+                    entries.append(f"{pdf_name} (p.{page_spec_raw})")
+                    seen_pdfs.add(pdf_name.lower())
+                    seen_entries.add(entry_key)
                 else:
+                    entry_key = (part_clean.lower(), None)
+                    if entry_key in seen_entries:
+                        continue
                     entries.append(part_clean)
-                    seen_pdfs.add(pdf_key)
+                    seen_pdfs.add(part_clean.lower())
+                    seen_entries.add(entry_key)
 
     elif pdf_reference:
         pdf_key = pdf_reference.strip().lower()
