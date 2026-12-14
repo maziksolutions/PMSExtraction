@@ -76,6 +76,7 @@ type JobForm = {
   is_critical: boolean
   qc_status: string
   pdf_reference: string
+  page_reference: string
   remarks: string
 }
 
@@ -246,6 +247,7 @@ function toForm(initial?: Partial<Job>): JobForm {
     is_critical: Boolean(initial?.is_critical),
     qc_status: initial?.qc_status ?? 'pending',
     pdf_reference: initial?.pdf_reference ?? '',
+    page_reference: initial?.page_reference != null ? String(initial.page_reference) : '',
     remarks: initial?.remarks ?? '',
   }
 }
@@ -475,6 +477,17 @@ function JobEditor({
           </select>
         </div>
         <div>
+          <label className="mb-1 block text-xs text-slate-400">PDF Page Number</label>
+          <input
+            type="number"
+            min={1}
+            value={form.page_reference}
+            onChange={(e) => set('page_reference', e.target.value)}
+            placeholder="e.g. 15"
+            className="w-full rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-sm text-white focus:border-sky-500 focus:outline-none"
+          />
+        </div>
+        <div>
           <label className="mb-1 block text-xs text-slate-400">Component</label>
           <FilterableDropdown
             value={form.component_id}
@@ -590,12 +603,19 @@ function JobEditor({
         )}
         <button
           onClick={() => {
+            const trimmedPage = form.page_reference.trim()
+            const parsedPage = trimmedPage ? parseInt(trimmedPage, 10) : null
+            const explicitPage = parsedPage !== null && !Number.isNaN(parsedPage) ? parsedPage : null
             const refData = extractPageAndSourceRef(
               form.job_description,
               form.pdf_reference || initial?.pdf_reference,
-              initial?.page_reference ?? null,
+              explicitPage ?? initial?.page_reference ?? null,
               initial?.source_reference ?? null,
             )
+            const finalPage = explicitPage ?? refData.page
+            const finalSource =
+              refData.source ||
+              (finalPage !== null && form.pdf_reference ? `${form.pdf_reference.trim()} (p.${finalPage})` : null)
             onSubmit({
               job_name: form.job_name,
               job_code: form.job_code || null,
@@ -612,9 +632,9 @@ function JobEditor({
               cms_id: form.cms_id || null,
               is_critical: form.is_critical,
               qc_status: form.qc_status,
-              page_reference: refData.page,
+              page_reference: finalPage,
               pdf_reference: form.pdf_reference || null,
-              source_reference: refData.source,
+              source_reference: finalSource,
               source_manual_id: form.pdf_reference === initial?.pdf_reference ? (initial?.source_manual_id ?? null) : null,
               remarks: form.remarks || null,
             })

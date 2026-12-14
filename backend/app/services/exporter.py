@@ -93,6 +93,20 @@ COMPONENT_MASTER_HEADERS = [
     "Specifications",
     "Maker",
     "DateofManufacture",
+    "ModelNo",
+    "DrawingNo",
+    "SerialNo",
+    "PartNo",
+    "IMONo",
+]
+
+COMPONENT_ATTACHMENT_HEADERS = [
+    "vesselName",
+    "ShipComponentCode",
+    "attachmentType",
+    "filename",
+    "filePath",
+    "description",
 ]
 
 JOB_MASTER_HEADERS = [
@@ -110,9 +124,8 @@ JOB_MASTER_HEADERS = [
     "alternateFrequency",
     "jobType",
     "SafetyProcedureCode",
-    "OperationalProcedureCode",
     "DocumentReferenceCode",
-    "ProcedureReferenceCode",
+    "ReferenceJobDescription",
     "windowStart",
     "windowEnd",
     "AsRequired",
@@ -158,6 +171,7 @@ SPARE_MASTER_HEADERS = [
     "minimumLevel",
     "priority",
     "partNo",
+    "drawingNumber",
     "makerReference",
     "capacity",
     "category",
@@ -171,30 +185,62 @@ SPARE_MASTER_HEADERS = [
     "instrument",
     "autoReOrder",
     "partpostionno",
-    "Specification / Particulars",
-    "PDF Reference",
-    "Page Reference",
-    "Source Reference",
+]
+LINKED_SPARES_HEADERS = [
+    "Vesselname",
+    "ShipComponentName",
+    "ShipComponentCode",
+    "SpareName",
+    "PartNo",
+    "ShipSpareAssembly",
+    "PartPositionNumber",
+    "ModelNo",
+    "DrawingNo",
+    "MakerReference",
 ]
 SPARE_ATTACHMENT_HEADERS = ["vesselName", "inventoryName", "attachmentType", "filename", "filePath", "description"]
 SPARE_ASSEMBLY_HEADERS = ["vesselName", "spareAssembly", "description"]
 
+_MANDATORY_HEADERS_BY_SHEET: dict[str, set[str]] = {
+    "Linked Spares": {"Vesselname", "ShipComponentName", "ShipComponentCode", "SpareName", "PartNo", "ShipSpareAssembly"},
+    "Ship Spare Assembly Load Sheet": {"vesselName", "spareAssembly", "description"},
+    "Ship Spare Parts": {"vesselName", "inventoryName", "minimumLevel", "priority", "partNo"},
+    "Ship PMS Master": {
+        "vesselName", "ShipComponentName", "HierarchyComponentCode", "ShipComponentCode",
+        "ComponentType", "Priority", "Status", "Quantity", "Category",
+    },
+    "Ship Maintenance Master": {
+        "vesselName", "JobName", "jobCategory", "jobGroup", "isInactive", "isCritical",
+        "jobDescription", "responsibility", "frequencyType", "frequency", "alternateFrequencyType",
+    },
+    "Job Component Link": {"vesselName", "ShipComponentCode", "JobName", "IsInactive"},
+    "Job Spares Link": {"vesselName", "JobName", "SpareCode", "ReqQuantity"},
+    "CSM Maintenance Link": {"JobName", "surveycode"},
+    "Attachment": {"vesselName", "ShipComponentCode", "JobName", "attachmentType", "filename", "filePath"},
+}
+
 EXPORT_FORMATS = {
     "bundle": [
         ("Ship PMS Master", "ship_pms_master", COMPONENT_MASTER_HEADERS),
+        ("Spare Parts", "component_spare_parts", []),
+        ("Component Attachment", "component_attachments", COMPONENT_ATTACHMENT_HEADERS),
         ("Ship Maintenance Master", "ship_maintenance_master", JOB_MASTER_HEADERS),
         ("Job Component Link", "job_component_link", JOB_COMPONENT_LINK_HEADERS),
         ("Job Spares Link", "job_spares_link", JOB_SPARES_LINK_HEADERS),
         ("CSM Maintenance Link", "csm_maintenance_link", ["JobName", "surveycode"]),
-        ("Attachment", "component_attachments", JOB_ATTACHMENT_HEADERS),
+        ("Attachment", "job_attachments", JOB_ATTACHMENT_HEADERS),
         ("Maintenance Procedure Load Shee", "maintenance_procedure", MAINT_PROCEDURE_HEADERS),
         ("Maintenance Reference Load Shee", "maintenance_reference", MAINT_REFERENCE_HEADERS),
         ("Ship Spare Parts", "ship_spare_parts", SPARE_MASTER_HEADERS),
-        ("Spare Attachment", "spare_attachments", SPARE_ATTACHMENT_HEADERS),
+        ("Linked Spares", "linked_spares", LINKED_SPARES_HEADERS),
         ("Ship Spare Assembly Load Sheet", "ship_spare_assemblies", SPARE_ASSEMBLY_HEADERS),
         ("Excluded Records", "excluded", []),
     ],
-    "component_master": [("Ship PMS Master", "ship_pms_master", COMPONENT_MASTER_HEADERS)],
+    "component_master": [
+        ("Ship PMS Master", "ship_pms_master", COMPONENT_MASTER_HEADERS),
+        ("Spare Parts", "component_spare_parts", []),
+        ("Attachment", "component_attachments", COMPONENT_ATTACHMENT_HEADERS),
+    ],
     "job_master": [
         ("Ship Maintenance Master", "ship_maintenance_master", JOB_MASTER_HEADERS),
         ("Job Component Link", "job_component_link", JOB_COMPONENT_LINK_HEADERS),
@@ -204,10 +250,8 @@ EXPORT_FORMATS = {
     ],
     "maintenance_procedure": [("Maintenance Procedure Load Shee", "maintenance_procedure", MAINT_PROCEDURE_HEADERS)],
     "maintenance_reference": [("Maintenance Reference Load Shee", "maintenance_reference", MAINT_REFERENCE_HEADERS)],
-    "spare_master": [
-        ("Ship Spare Parts", "ship_spare_parts", SPARE_MASTER_HEADERS),
-        ("Attachment", "spare_attachments", SPARE_ATTACHMENT_HEADERS),
-    ],
+    "spare_master": [("Ship Spare Parts", "ship_spare_parts", SPARE_MASTER_HEADERS)],
+    "linked_spares": [("Linked Spares", "linked_spares", LINKED_SPARES_HEADERS)],
     "spare_assembly": [("Ship Spare Assembly Load Sheet", "ship_spare_assemblies", SPARE_ASSEMBLY_HEADERS)],
 }
 
@@ -557,6 +601,7 @@ class ExportService:
 
         return {
             "ship_pms_master": self._build_component_loadsheet(vessel, component_rows, code_map),
+            "component_spare_parts": [],
             "ship_maintenance_master": self._build_job_master_loadsheet(vessel, job_rows, component_rows, code_map),
             "job_component_link": self._build_job_component_links(vessel, job_rows, component_rows, code_map),
             "job_spares_link": self._build_job_spares_links(vessel, job_rows, spare_rows, component_rows, code_map),
@@ -566,6 +611,7 @@ class ExportService:
             "maintenance_procedure": self._build_maintenance_procedures(vessel, job_rows),
             "maintenance_reference": self._build_maintenance_references(vessel, job_rows),
             "ship_spare_parts": self._build_spare_master_loadsheet(vessel, spare_rows, component_rows, code_map, manual_lookup),
+            "linked_spares": self._build_linked_spares_loadsheet(vessel, spare_rows, component_rows, code_map, manual_lookup),
             "spare_attachments": [],
             "ship_spare_assemblies": self._build_spare_assembly_loadsheet(vessel, spare_rows),
         }
@@ -573,10 +619,12 @@ class ExportService:
     def _to_built_in_excel(self, data: dict[str, Any], export_format: str) -> bytes:
         import openpyxl
         from openpyxl.styles import Font, PatternFill
+        from openpyxl.utils import get_column_letter
 
         spec = EXPORT_FORMATS.get(export_format, EXPORT_FORMATS["bundle"])
         wb = openpyxl.Workbook()
-        header_fill = PatternFill(start_color="1E3A5F", end_color="1E3A5F", fill_type="solid")
+        mandatory_fill = PatternFill(start_color="FF0000", end_color="FF0000", fill_type="solid")
+        optional_fill = PatternFill(start_color="253B5B", end_color="253B5B", fill_type="solid")
 
         for index, (sheet_name, data_key, headers) in enumerate(spec):
             ws = wb.active if index == 0 else wb.create_sheet(sheet_name)
@@ -584,12 +632,18 @@ class ExportService:
             rows = list(data.get(data_key, []))
             if not headers:
                 headers = self._headers_from_rows(rows)
+            if not headers:
+                continue
             ws.append(headers)
+            mandatory_set = _MANDATORY_HEADERS_BY_SHEET.get(sheet_name, set())
             for cell in ws[1]:
                 cell.font = Font(bold=True, color="FFFFFF")
-                cell.fill = header_fill
+                cell.fill = mandatory_fill if cell.value in mandatory_set else optional_fill
+            ws.freeze_panes = "A2"
             for row in rows:
                 ws.append([row.get(header, "") for header in headers])
+            last_row = max(1, len(rows) + 1)
+            ws.auto_filter.ref = f"A1:{get_column_letter(len(headers))}{last_row}"
 
         buf = io.BytesIO()
         wb.save(buf)
@@ -726,7 +780,7 @@ class ExportService:
                     "ShipComponentCode": matched.get("component_code") or "",
                     "ComponentType": matched.get("component_type") or component.main_machinery or "",
                     "Priority": self._priority(component.is_critical),
-                    "Status": "Active",
+                    "Status": "In use",
                     "Quantity": 1,
                     "Category": component.group1 or component.group2 or "",
                     "Capacity": component.machinery_particulars or "",
@@ -737,13 +791,13 @@ class ExportService:
                     "InstallationDate": "",
                     "WorkLocation": component.location or "",
                     "StorageLocation": "",
-                    "Critical": self._yes_no(component.is_critical),
-                    "UnitBased": "No",
-                    "Rotate": "No",
-                    "Spare": "Yes" if component.spare_pages else "No",
-                    "Instrument": "No",
-                    "Inactive": "No",
-                    "IsOwnerEssential": "No",
+                    "Critical": 1 if component.is_critical else 0,
+                    "UnitBased": "",
+                    "Rotate": "",
+                    "Spare": "",
+                    "Instrument": "",
+                    "Inactive": "",
+                    "IsOwnerEssential": 0,
                     "Power": "",
                     "Poles": "",
                     "RPM": "",
@@ -755,6 +809,11 @@ class ExportService:
                     "Specifications": component.specification or component.machinery_particulars or "",
                     "Maker": component.maker or "",
                     "DateofManufacture": "",
+                    "ModelNo": component.model or "",
+                    "DrawingNo": "",
+                    "SerialNo": component.serial_number or "",
+                    "PartNo": "",
+                    "IMONo": getattr(vessel, "imo_number", None) or "",
                 }
             )
         return rows
@@ -770,7 +829,6 @@ class ExportService:
         rows: list[dict[str, Any]] = []
         for job in jobs:
             component = components_by_id.get(job.component_id) if job.component_id else None
-            procedure_code = self._procedure_code(job)
             reference_code = self._reference_code(job)
             rows.append(
                 {
@@ -779,29 +837,28 @@ class ExportService:
                     "jobCategory": component.group1 if component else "",
                     "jobGroup": component.main_machinery if component else "",
                     "isInactive": "No",
-                    "isCritical": self._yes_no(job.is_critical),
+                    "isCritical": 1 if job.is_critical else 0,
                     "jobDescription": job.job_description or job.job_name,
                     "responsibility": job.performing_rank or "",
                     "frequencyType": self._frequency_label(job.frequency_type.value if job.frequency_type else None),
                     "frequency": job.frequency or "",
-                    "alternateFrequencyType": "",
+                    "alternateFrequencyType": "Na",
                     "alternateFrequency": "",
                     "jobType": "Maintenance",
                     "SafetyProcedureCode": "",
-                    "OperationalProcedureCode": "",
                     "DocumentReferenceCode": reference_code,
-                    "ProcedureReferenceCode": procedure_code,
+                    "ReferenceJobDescription": job.source_reference or job.pdf_reference or "",
                     "windowStart": "",
                     "windowEnd": "",
-                    "AsRequired": "No",
-                    "IsConditionBased": "No",
-                    "IsUnitBased": "No",
+                    "AsRequired": "",
+                    "IsConditionBased": "",
+                    "IsUnitBased": "",
                     "RiskAssesment": "",
                     "SafetyChecklist": "",
                     "CompanyApproval": "",
                     "TechForm": "",
                     "MOC": "",
-                    "IsPhotoMandatory": "No",
+                    "IsPhotoMandatory": "",
                 }
             )
         return rows
@@ -927,6 +984,7 @@ class ExportService:
                     "minimumLevel": "",
                     "priority": self._priority(spare.is_critical),
                     "partNo": raw_pn,
+                    "drawingNumber": clean_dwg,
                     "makerReference": self._maker_reference(spare),
                     "capacity": spare.specification or "",
                     "category": component.component_name if component else "",
@@ -940,10 +998,45 @@ class ExportService:
                     "instrument": "No",
                     "autoReOrder": "No",
                     "partpostionno": spare.drawing_position or "",
-                    "PDF Reference": manual.original_filename if manual else "",
-                    "Page Reference": spare.page_reference or "",
-                    "Source Reference": source_reference,
-                    "Specification / Particulars": spare.specification or "",
+                }
+            )
+        return rows
+
+    def _build_linked_spares_loadsheet(
+        self,
+        vessel: VesselProject,
+        spares: list[Spare],
+        components: list[Component],
+        code_map: dict[uuid.UUID, dict[str, Any] | None],
+        manual_lookup: dict[uuid.UUID, Manual],
+    ) -> list[dict[str, Any]]:
+        components_by_id = {component.id: component for component in components}
+        rows: list[dict[str, Any]] = []
+        for spare in spares:
+            component = components_by_id.get(spare.component_id) if spare.component_id else None
+            matched = (code_map.get(component.id) or {}) if component else {}
+            manual = manual_lookup.get(spare.source_manual_id) if spare.source_manual_id else None
+            manual_filename = manual.original_filename if manual else None
+
+            raw_pn = (spare.part_number or "").strip()
+            if is_leaked_filename_or_doc_ref(raw_pn, manual_filename):
+                raw_pn = ""
+            clean_dwg = (spare.drawing_number or "").strip()
+            if is_leaked_filename_or_doc_ref(clean_dwg, manual_filename):
+                clean_dwg = ""
+
+            rows.append(
+                {
+                    "Vesselname": vessel.name,
+                    "ShipComponentName": component.component_name if component else "",
+                    "ShipComponentCode": matched.get("component_code") or "",
+                    "SpareName": spare.part_name or "",
+                    "PartNo": raw_pn,
+                    "ShipSpareAssembly": self._infer_spare_assembly(spare, component),
+                    "PartPositionNumber": spare.drawing_position or "",
+                    "ModelNo": spare.spare_model or "",
+                    "DrawingNo": clean_dwg,
+                    "MakerReference": self._maker_reference(spare),
                 }
             )
         return rows

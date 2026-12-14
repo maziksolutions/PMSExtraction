@@ -383,6 +383,7 @@ async def direct_download_export(
         "maintenance_procedure": "maintenance_procedure.xlsx",
         "maintenance_reference": "maintenance_reference.xlsx",
         "spare_master": "ship_spare_parts.xlsx",
+        "linked_spares": "linked_spares.xlsx",
         "spare_assembly": "ship_spare_assemblies.xlsx",
     }
     filename = filename_map.get(export_format, f"{export_format}.xlsx")

@@ -32,6 +32,7 @@ const Export: React.FC = () => {
     { key: 'maintenance_procedure', label: 'Maintenance Procedure', filename: 'maintenance_procedure.xlsx' },
     { key: 'maintenance_reference', label: 'Maintenance Reference', filename: 'maintenance_reference.xlsx' },
     { key: 'spare_master', label: 'Spare Parts Master', filename: 'ship_spare_parts.xlsx' },
+    { key: 'linked_spares', label: 'Linked Spares', filename: 'linked_spares.xlsx' },
     { key: 'spare_assembly', label: 'Spare Assemblies', filename: 'ship_spare_assemblies.xlsx' },
   ] as const
 
