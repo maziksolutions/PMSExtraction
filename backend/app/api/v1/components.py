@@ -1672,7 +1672,13 @@ async def export_components_qc(
         base_where.append(Component.source_manual_id.in_(matched_ids) if matched_ids else (Component.id == None))
 
     comps_result = await db.execute(
-        select(Component).where(*base_where).order_by(Component.main_machinery, Component.component_name)
+        select(Component).where(*base_where).order_by(
+            Component.source_manual_id.asc().nulls_last(),
+            Component.page_reference.asc().nulls_last(),
+            Component.extraction_order.asc().nulls_last(),
+            Component.created_at.asc(),
+            Component.id.asc(),
+        )
     )
     components = list(comps_result.scalars().all())
 

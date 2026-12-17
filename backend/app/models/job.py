@@ -101,6 +101,7 @@ class Job(TenantBase):
     )
 
     confidence_score: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    extraction_order: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
 
     # Relationships
     vessel: Mapped["VesselProject"] = relationship(

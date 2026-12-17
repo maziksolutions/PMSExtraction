@@ -57,6 +57,7 @@ class Component(TenantBase):
     )
 
     page_reference: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    extraction_order: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     confidence_score: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     is_critical: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     criticality: Mapped[str] = mapped_column(String(20), nullable=False, default="non_critical")

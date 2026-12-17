@@ -1619,7 +1619,13 @@ async def export_jobs_qc(
         )
 
     jobs_result = await db.execute(
-        select(Job).where(*base_where).order_by(Job.pdf_reference, Job.page_reference, Job.job_name)
+        select(Job).where(*base_where).order_by(
+            Job.source_manual_id.asc().nulls_last(),
+            Job.page_reference.asc().nulls_last(),
+            Job.extraction_order.asc().nulls_last(),
+            Job.created_at.asc(),
+            Job.id.asc(),
+        )
     )
     jobs = list(jobs_result.scalars().all())
 

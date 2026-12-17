@@ -488,6 +488,8 @@ DEFAULT_PROMPTS: dict[str, dict] = {
 
             "Fuel Oil System | Air System | Lifesaving | Cargo Pump | Anchor/Mooring\n\n"
 
+            "EXTRACTION ORDER: Return components strictly in the exact top-to-bottom order they appear on each page in the manual (do NOT re-sort alphabetically).\n\n"
+
             "Return ONLY a valid JSON array. Each record:\n"
 
             "{\n"
@@ -656,6 +658,8 @@ DEFAULT_PROMPTS: dict[str, dict] = {
 
             "  - Preserve numbered items from tables as separate jobs\n\n"
 
+            "EXTRACTION ORDER: Return jobs strictly in the exact top-to-bottom order they appear on each page in the manual (do NOT re-sort alphabetically).\n\n"
+
             "Return ONLY a valid JSON array. Each record:\n"
 
             "{\n"
@@ -793,6 +797,8 @@ DEFAULT_PROMPTS: dict[str, dict] = {
             "  43-106 in the next, 101-176 in the third, 201-226 in the rightmost).\n"
 
             "  You MUST scan ALL sections from left to right across the ENTIRE page width.\n"
+
+            "  TRAVERSAL & OUTPUT ORDER (CRITICAL): Traverse top-to-bottom on the first (leftmost) column/section, then move to the next column/section to the right and traverse top-to-bottom, and so on left-to-right. Output the JSON records strictly in this exact manual appearance order (never re-sort alphabetically or by position/part number).\n"
 
             "  DO NOT stop after reading only the first or leftmost column group.\n"
 
@@ -4132,6 +4138,8 @@ async def _extract_entities_from_page_image_with_openai(
                 "\n• Model headings & multi-model kits (e.g. 'KIT HVV-2.5 VOC', 'KIT HVV-2.5 O', 'KIT HVV-3 O', 'KIT HVV-3 VOC'): Always extract that model code (e.g. 'HVV-2.5', 'HVV-3') into spare_model in ALL CAPS, and capture the full kit name (e.g. 'KIT HVV-2.5 VOC', 'KIT HVV-2.5 O') into spare_assembly. The same Part Number (e.g. standard O-rings, screws, gaskets, splitpins) often appears under different model headings or different kit lists. Each model heading and each kit represents distinct equipment parts; NEVER skip or omit rows with duplicate part numbers when they belong to different model headings or different kits/assemblies! Extract every row under each model heading and kit.\n"
 
                 "\n• MULTIPLE KITS ON SAME PAGE (CRITICAL): If multiple kits appear on the same page (e.g. Page 58 has both 'KIT HVV-2.5 VOC' and 'KIT HVV-2.5 O'; Page 59 has both 'KIT HVV-3 O' and 'KIT HVV-3 VOC'), extract EVERY part from EVERY kit! If a part (such as 'Pos. H / Part No. 1380-53 O-ring') appears in both kits on that same page, output a separate JSON record for each kit (one with spare_assembly='KIT HVV-2.5 VOC' and one with spare_assembly='KIT HVV-2.5 O'). On Page 58, KIT HVV-2.5 VOC has 4 spares and KIT HVV-2.5 O has 9 spares — output ALL 13 spares without omitting or dropping duplicate parts across kits!\n"
+
+                "\n• EXTRACTION ORDER & MULTI-COLUMN TRAVERSAL (CRITICAL): Return spare records strictly in the exact order they appear in the manual (do NOT re-sort alphabetically or by part/position number). If spares are arranged in multiple columns side-by-side, traverse top-to-bottom on the first (leftmost) column, then move to the next column and traverse top-to-bottom, and so on left-to-right.\n"
             )
 
         elif extraction_type == "job":
@@ -4367,6 +4375,8 @@ async def _extract_entities_from_page_image_with_claude(
                 "\n• Model headings & multi-model kits (e.g. 'KIT HVV-2.5 VOC', 'KIT HVV-2.5 O', 'KIT HVV-3 O', 'KIT HVV-3 VOC'): Always extract that model code (e.g. 'HVV-2.5', 'HVV-3') into spare_model in ALL CAPS, and capture the full kit name (e.g. 'KIT HVV-2.5 VOC', 'KIT HVV-2.5 O') into spare_assembly. The same Part Number (e.g. standard O-rings, screws, gaskets, splitpins) often appears under different model headings or different kit lists. Each model heading and each kit represents distinct equipment parts; NEVER skip or omit rows with duplicate part numbers when they belong to different model headings or different kits/assemblies! Extract every row under each model heading and kit.\n"
 
                 "\n• MULTIPLE KITS ON SAME PAGE (CRITICAL): If multiple kits appear on the same page (e.g. Page 58 has both 'KIT HVV-2.5 VOC' and 'KIT HVV-2.5 O'; Page 59 has both 'KIT HVV-3 O' and 'KIT HVV-3 VOC'), extract EVERY part from EVERY kit! If a part (such as 'Pos. H / Part No. 1380-53 O-ring') appears in both kits on that same page, output a separate JSON record for each kit (one with spare_assembly='KIT HVV-2.5 VOC' and one with spare_assembly='KIT HVV-2.5 O'). On Page 58, KIT HVV-2.5 VOC has 4 spares and KIT HVV-2.5 O has 9 spares — output ALL 13 spares without omitting or dropping duplicate parts across kits!\n"
+
+                "\n• EXTRACTION ORDER & MULTI-COLUMN TRAVERSAL (CRITICAL): Return spare records strictly in the exact order they appear in the manual (do NOT re-sort alphabetically or by part/position number). If spares are arranged in multiple columns side-by-side, traverse top-to-bottom on the first (leftmost) column, then move to the next column and traverse top-to-bottom, and so on left-to-right.\n"
             )
 
         elif extraction_type == "job":
@@ -7218,7 +7228,7 @@ async def _process_and_save_page_records(
 
     to_add = []
 
-    for record in records:
+    for seq_idx, record in enumerate(records, start=1):
 
         confidence = int(record.get("confidence_score", 70))
 
@@ -7287,6 +7297,7 @@ async def _process_and_save_page_records(
                 spare_pages=record.get("spare_pages") or getattr(manual, "pages_with_spares", None) or None,
 
                 page_reference=safe_page,
+                extraction_order=seq_idx,
 
                 pdf_reference=filename,
 
@@ -7363,6 +7374,7 @@ async def _process_and_save_page_records(
                 is_critical=bool(record.get("is_critical", False)),
 
                 page_reference=safe_page,
+                extraction_order=seq_idx,
 
                 pdf_reference=filename,
 
@@ -7522,6 +7534,7 @@ async def _process_and_save_page_records(
                 spare_model=_model,
 
                 page_reference=safe_page,
+                extraction_order=seq_idx,
 
             )
 

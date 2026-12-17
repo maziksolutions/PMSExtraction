@@ -62,6 +62,7 @@ class Spare(TenantBase):
     )
 
     page_reference: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    extraction_order: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
 
     extraction_method: Mapped[ExtractionMethod] = mapped_column(
         Enum(

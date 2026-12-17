@@ -345,20 +345,27 @@ async def list_spares(
     }
 
     if sort_by == "page_order":
-        # Extract leading digits so ranges like '1~58' sort on their start value
-        leading_digits = func.nullif(func.substring(Spare.drawing_position, r'^\d+'), '')
-        numeric_pos = case(
-            (leading_digits.isnot(None), cast(leading_digits, Integer)),
-            else_=99999,
+        order_clauses = (
+            [
+                Spare.source_manual_id.desc().nulls_last(),
+                Spare.page_reference.desc().nulls_last(),
+                Spare.extraction_order.desc().nulls_last(),
+                Spare.created_at.desc(),
+                Spare.id.desc(),
+            ]
+            if sort_order == "desc"
+            else [
+                Spare.source_manual_id.asc().nulls_last(),
+                Spare.page_reference.asc().nulls_last(),
+                Spare.extraction_order.asc().nulls_last(),
+                Spare.created_at.asc(),
+                Spare.id.asc(),
+            ]
         )
         query = (
             select(Spare)
             .where(*base_where)
-            .order_by(
-                Spare.page_reference.asc().nulls_last(),
-                numeric_pos.asc(),
-                Spare.id.asc(),
-            )
+            .order_by(*order_clauses)
             .offset((page - 1) * page_size)
             .limit(page_size)
         )
@@ -522,19 +529,27 @@ async def export_spares(
         "created_at": Spare.created_at,
     }
     if sort_by == "page_order":
-        leading_digits = func.nullif(func.substring(Spare.drawing_position, r'^\d+'), '')
-        numeric_pos = case(
-            (leading_digits.isnot(None), cast(leading_digits, Integer)),
-            else_=99999,
+        order_clauses = (
+            [
+                Spare.source_manual_id.desc().nulls_last(),
+                Spare.page_reference.desc().nulls_last(),
+                Spare.extraction_order.desc().nulls_last(),
+                Spare.created_at.desc(),
+                Spare.id.desc(),
+            ]
+            if sort_order == "desc"
+            else [
+                Spare.source_manual_id.asc().nulls_last(),
+                Spare.page_reference.asc().nulls_last(),
+                Spare.extraction_order.asc().nulls_last(),
+                Spare.created_at.asc(),
+                Spare.id.asc(),
+            ]
         )
         query = (
             select(Spare)
             .where(*base_where)
-            .order_by(
-                Spare.page_reference.asc().nulls_last(),
-                numeric_pos.asc(),
-                Spare.id.asc(),
-            )
+            .order_by(*order_clauses)
         )
     else:
         order_col = sort_columns.get(sort_by, Spare.part_name)
@@ -1509,8 +1524,9 @@ def _qc_review_workbook(
 
         deduped_jobs.sort(key=lambda j: (
             str(j.source_manual_id or ""),
-            int(j.page_reference) if str(j.page_reference or "").isdigit() else (j.page_reference if isinstance(j.page_reference, int) else 0),
-            str(j.job_code or ""),
+            int(j.page_reference) if str(j.page_reference or "").isdigit() else (j.page_reference if isinstance(j.page_reference, int) else 10**9),
+            getattr(j, "extraction_order", None) if getattr(j, "extraction_order", None) is not None else 10**9,
+            getattr(j, "created_at", None).timestamp() if getattr(j, "created_at", None) else 0.0,
             str(j.id),
         ))
 
@@ -1591,12 +1607,12 @@ def _qc_review_workbook(
             seen_spares_key.add(dedupe_key)
             deduped_spares.append(spare)
 
-        # Restore original order (manual_id, page_reference, drawing_position/id)
+        # Restore original extraction order (manual_id, page_reference, extraction_order, created_at, id)
         deduped_spares.sort(key=lambda s: (
             str(s.source_manual_id or ""),
-            int(s.page_reference) if str(s.page_reference or "").isdigit() else (s.page_reference if isinstance(s.page_reference, int) else 0),
-            int(s.drawing_position) if s.drawing_position and s.drawing_position.isdigit() else 999999,
-            str(s.drawing_position or ""),
+            int(s.page_reference) if str(s.page_reference or "").isdigit() else (s.page_reference if isinstance(s.page_reference, int) else 10**9),
+            getattr(s, "extraction_order", None) if getattr(s, "extraction_order", None) is not None else 10**9,
+            getattr(s, "created_at", None).timestamp() if getattr(s, "created_at", None) else 0.0,
             str(s.id),
         ))
 
@@ -1709,7 +1725,13 @@ async def export_spares_qc(
         )
 
     spares_result = await db.execute(
-        select(Spare).where(*base_where).order_by(Spare.source_manual_id, Spare.page_reference.asc().nulls_last(), Spare.id.asc())
+        select(Spare).where(*base_where).order_by(
+            Spare.source_manual_id.asc().nulls_last(),
+            Spare.page_reference.asc().nulls_last(),
+            Spare.extraction_order.asc().nulls_last(),
+            Spare.created_at.asc(),
+            Spare.id.asc(),
+        )
     )
     spares = list(spares_result.scalars().all())
 
@@ -1794,7 +1816,13 @@ async def export_qc_review(
             Component.vessel_id == vessel_id,
             Component.tenant_id == current_user.tenant_id,
             Component.is_deleted == False,
-        ).order_by(Component.main_machinery, Component.component_name)
+        ).order_by(
+            Component.source_manual_id.asc().nulls_last(),
+            Component.page_reference.asc().nulls_last(),
+            Component.extraction_order.asc().nulls_last(),
+            Component.created_at.asc(),
+            Component.id.asc(),
+        )
     )
     components = list(comps_result.scalars().all())
 
@@ -1803,7 +1831,13 @@ async def export_qc_review(
             Job.vessel_id == vessel_id,
             Job.tenant_id == current_user.tenant_id,
             Job.is_deleted == False,
-        ).order_by(Job.pdf_reference, Job.page_reference, Job.job_name)
+        ).order_by(
+            Job.source_manual_id.asc().nulls_last(),
+            Job.page_reference.asc().nulls_last(),
+            Job.extraction_order.asc().nulls_last(),
+            Job.created_at.asc(),
+            Job.id.asc(),
+        )
     )
     jobs = list(jobs_result.scalars().all())
 
@@ -1812,7 +1846,13 @@ async def export_qc_review(
             Spare.vessel_id == vessel_id,
             Spare.tenant_id == current_user.tenant_id,
             Spare.is_deleted == False,
-        ).order_by(Spare.source_manual_id, Spare.page_reference.asc().nulls_last(), Spare.id.asc())
+        ).order_by(
+            Spare.source_manual_id.asc().nulls_last(),
+            Spare.page_reference.asc().nulls_last(),
+            Spare.extraction_order.asc().nulls_last(),
+            Spare.created_at.asc(),
+            Spare.id.asc(),
+        )
     )
     spares = list(spares_result.scalars().all())
 
