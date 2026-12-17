@@ -934,11 +934,11 @@ DEFAULT_PROMPTS: dict[str, dict] = {
 
             "       \u2022 Capture that catalog number in part_number cleanly WITHOUT prefixing column header labels like 'Part Number', 'Part No.', 'Code No.', or 'PC. NO.'.\n"
 
-            "       \u2022 If an Item No., Reference No., Serial No., or No. column is also present in the table, put that item reference into the specification column with its header label (e.g. 'Ref No: 12; ...' or 'Item No: 5; ...').\n"
+            "       \u2022 If an Item #, Itm #, Item No., Ref #, Reference No., Serial #, Serial No., or No. column (including '#' in place of 'No.') is also present in the table, you MUST include that item reference in the specification column with its header label (e.g. 'Item No: 5; ...', 'Ref No: 12; ...') — NEVER omit it.\n"
 
             "    2. If NO catalog Part Number column is present:\n"
 
-            "       \u2022 Treat the Pos., Position, Item No., Reference No., Serial No., No., or PID Item column as the part_number along with its Prefix header from the manual (e.g. 'Pos. 1', 'Pos. 2', 'Item No. 5', 'Ref No. 12', 'Serial No. 101', 'No. 3', 'PID Item BM 005', 'PID Item BO 002').\n"
+            "       \u2022 Treat the Pos./Pos #, Position, Item #/Itm #/Item No., Ref #/Reference No., Serial #/Serial No., No./#, or PID Item column as the part_number along with its Prefix header from the manual (e.g. 'Pos. 1', 'Pos. 2', 'Item No. 5', 'Ref No. 12', 'Serial No. 101', 'No. 3', 'PID Item BM 005', 'PID Item BO 002').\n"
 
             "       \u2022 In this case, do NOT combine Drawing No into part_number.\n"
 
@@ -2234,7 +2234,7 @@ _CATALOG_PN_PREFIX_RE = re.compile(
 
 _ITEM_PREFIX_RE = re.compile(
 
-    r"^(?:item(?:\.?\s*no\.?)?|ref(?:\.?\s*no\.?)?|reference(?:\.?\s*no\.?)?|serial(?:\.?\s*no\.?)?|no\.?|pos(?:ition)?(?:\.?\s*no\.?)?|pid[\s-]*(?:item|tag)?(?:\.?\s*no\.?)?|tag\s*no\.?)(?:\s+|[:#-]|$|(?<=\w)\b)",
+    r"^(?:(?:item|itm|ref(?:erence)?|ser(?:ial)?|pos(?:ition)?)(?:\.?\s*(?:no\.?|number|#))?|no\.?|#|pid[\s-]*(?:item|tag)?(?:\.?\s*(?:no\.?|#))?|tag(?:\s*(?:no\.?|#)))(?:\s+|[:#-]|$|(?<=\w)\b)",
 
     re.I,
 
@@ -2248,7 +2248,7 @@ _PID_BARE_RE = re.compile(r"^(?:BM|BO)\s*\d{2,4}[A-Z]?$", re.I)
 
 _EXPLICIT_POS_LABEL_RE = re.compile(
 
-    r"^(?:pos(?:ition)?\.?(?:\s*no\.?)?)\s*[:#-]?\s*(.*)$",
+    r"^(?:pos(?:ition)?\.?(?:\s*(?:no\.?|number|#))?)\s*[:#-]?\s*(.*)$",
 
     re.I,
 
@@ -2292,7 +2292,7 @@ def _format_item_tag(raw: str) -> str:
 
     s = raw.strip()
 
-    m = re.match(r"^(item|ref(?:erence)?|serial|no|pos(?:ition)?|pid[\s-]*(?:item|tag)?|tag)\.?(?:\s*no\.?)?\s*[:#-]?\s*(.*)$", s, re.I)
+    m = re.match(r"^(item|itm|ref(?:erence)?|ser(?:ial)?|no|pos(?:ition)?|pid[\s-]*(?:item|tag)?|tag|#)\.?(?:\s*(?:no\.?|number|#))?\s*[:#-]?\s*(.*)$", s, re.I)
 
     if m:
 
@@ -2300,7 +2300,7 @@ def _format_item_tag(raw: str) -> str:
 
         val = m.group(2).strip()
 
-        if kind == "item":
+        if kind in ("item", "itm"):
 
             return f"Item No: {val}"
 
@@ -2308,11 +2308,11 @@ def _format_item_tag(raw: str) -> str:
 
             return f"Ref No: {val}"
 
-        elif kind == "serial":
+        elif kind.startswith("ser"):
 
             return f"Serial No: {val}"
 
-        elif kind == "no":
+        elif kind in ("no", "#"):
 
             return f"No: {val}"
 
@@ -2340,7 +2340,7 @@ def _standardize_item_prefix(raw: str) -> str:
 
     s = raw.strip()
 
-    m = re.match(r"^(item|ref(?:erence)?|serial|no|pos(?:ition)?|pid[\s-]*(?:item|tag)?|tag)\.?(?:\s*no\.?)?\s*[:#-]?\s*(.*)$", s, re.I)
+    m = re.match(r"^(item|itm|ref(?:erence)?|ser(?:ial)?|no|pos(?:ition)?|pid[\s-]*(?:item|tag)?|tag|#)\.?(?:\s*(?:no\.?|number|#))?\s*[:#-]?\s*(.*)$", s, re.I)
 
     if m:
 
@@ -2348,7 +2348,7 @@ def _standardize_item_prefix(raw: str) -> str:
 
         val = m.group(2).strip()
 
-        if kind == "item":
+        if kind in ("item", "itm"):
 
             return f"Item No. {val}"
 
@@ -2356,11 +2356,11 @@ def _standardize_item_prefix(raw: str) -> str:
 
             return f"Ref No. {val}"
 
-        elif kind == "serial":
+        elif kind.startswith("ser"):
 
             return f"Serial No. {val}"
 
-        elif kind == "no":
+        elif kind in ("no", "#"):
 
             return f"No. {val}"
 
@@ -2552,7 +2552,7 @@ def normalize_spare_part_number_and_position(
 
             m_spec_item = re.search(
 
-                r"\b(Item\s*No|Ref\s*No|Reference\s*No|Serial\s*No|No)\s*[:.]\s*([A-Za-z0-9_-]+)",
+                r"\b((?:Item|Itm|Ref(?:erence)?|Ser(?:ial)?)(?:\.?\s*(?:No\.?|Number|#))?(?:\s*[:.#-]\s*|\s+)|No\s*(?:\.|#|:)\s*)([A-Za-z0-9_-]+)",
 
                 spec,
 
@@ -4117,7 +4117,7 @@ async def _extract_entities_from_page_image_with_openai(
 
                 "\n  • drawing_position → Capture ONLY when explicitly labeled as Position No., Pos., Pos. No., or Position (e.g. '1~58'). If not clearly a position label, keep it empty (null). NEVER map Item No., Reference No., Ref No., Serial No., or No. to drawing_position!"
 
-                "\n  • part_number → Catalog Part Number (PC.NO, CODE NO, etc.). If a catalog Part Number is present, capture it cleanly WITHOUT column header prefixes like 'Part No' or 'Part Number' (e.g. '00621141'). If an Item No./Ref No./Serial No./No. is also present, put that item reference in specification (e.g. 'Ref No: 12'). If NO catalog Part Number exists in the manual, capture Pos., Position, Item No., Reference No., Serial No., No., or PID Item as part_number WITH its header prefix from the manual (e.g. 'Pos. 1', 'Pos. 2', 'Item No. 5', 'Ref No. 12', 'Serial No. 101', 'No. 3', 'PID Item BM 005', 'PID Item BO 002'). If neither exists, combine Drawing No/Position No (e.g. 'FIG.7/15'). Leave null if none of these exist — NEVER capture PDF filenames, drawing titles, or page references here."
+                "\n  • part_number → Catalog Part Number (PC.NO, CODE NO, etc.). If a catalog Part Number is present, capture it cleanly WITHOUT column header prefixes like 'Part No' or 'Part Number' (e.g. '00621141'). If an Item #, Itm #, Item No., Ref #, Ref No., Serial #, Serial No., or No./# column is also present, you MUST include that item reference in specification (e.g. 'Item No: 5', 'Ref No: 12') — NEVER omit it. If NO catalog Part Number exists in the manual, capture Pos./Pos #, Position, Item #/Itm #/Item No., Ref #/Reference No., Serial #/Serial No., No./#, or PID Item as part_number WITH its header prefix from the manual (e.g. 'Pos. 1', 'Pos. 2', 'Item No. 5', 'Ref No. 12', 'Serial No. 101', 'No. 3', 'PID Item BM 005', 'PID Item BO 002'). If neither exists, combine Drawing No/Position No (e.g. 'FIG.7/15'). Leave null if none of these exist — NEVER capture PDF filenames, drawing titles, or page references here."
 
                 "\n  • part_name → the SPARE NAME ONLY in Proper Text / Title Case, preserving any abbreviations and misspellings of the name (e.g. 'O-Ring', 'Hex Bolt', 'Ball Bearing', 'Oil Seal', 'Gasket', 'Plug'). CRITICAL: Do NOT include specifications, dimensions, thread sizes, materials, or parenthetical details in part_name (e.g. for 'O-RING (15.5 x 2.4 FKM)' output 'O-Ring'; for 'HEX BOLT M12x45' output 'Hex Bolt'; for 'BALL BEARING 6205' output 'Ball Bearing') — always separate and move those additional details to specification!"
 
@@ -4354,7 +4354,7 @@ async def _extract_entities_from_page_image_with_claude(
 
                 "\n  • drawing_position → Capture ONLY when explicitly labeled as Position No., Pos., Pos. No., or Position (e.g. '1~58'). If not clearly a position label, keep it empty (null). NEVER map Item No., Reference No., Ref No., Serial No., or No. to drawing_position!"
 
-                "\n  • part_number → Catalog Part Number (PC.NO, CODE NO, etc.). If a catalog Part Number is present, capture it cleanly WITHOUT column header prefixes like 'Part No' or 'Part Number' (e.g. '00621141'). If an Item No./Ref No./Serial No./No. is also present, put that item reference in specification (e.g. 'Ref No: 12'). If NO catalog Part Number exists in the manual, capture Pos., Position, Item No., Reference No., Serial No., No., or PID Item as part_number WITH its header prefix from the manual (e.g. 'Pos. 1', 'Pos. 2', 'Item No. 5', 'Ref No. 12', 'Serial No. 101', 'No. 3', 'PID Item BM 005', 'PID Item BO 002'). If neither exists, combine Drawing No/Position No (e.g. 'FIG.7/15'). Leave null if none of these exist — NEVER capture PDF filenames, drawing titles, or page references here."
+                "\n  • part_number → Catalog Part Number (PC.NO, CODE NO, etc.). If a catalog Part Number is present, capture it cleanly WITHOUT column header prefixes like 'Part No' or 'Part Number' (e.g. '00621141'). If an Item #, Itm #, Item No., Ref #, Ref No., Serial #, Serial No., or No./# column is also present, you MUST include that item reference in specification (e.g. 'Item No: 5', 'Ref No: 12') — NEVER omit it. If NO catalog Part Number exists in the manual, capture Pos./Pos #, Position, Item #/Itm #/Item No., Ref #/Reference No., Serial #/Serial No., No./#, or PID Item as part_number WITH its header prefix from the manual (e.g. 'Pos. 1', 'Pos. 2', 'Item No. 5', 'Ref No. 12', 'Serial No. 101', 'No. 3', 'PID Item BM 005', 'PID Item BO 002'). If neither exists, combine Drawing No/Position No (e.g. 'FIG.7/15'). Leave null if none of these exist — NEVER capture PDF filenames, drawing titles, or page references here."
 
                 "\n  • part_name → the SPARE NAME ONLY in Proper Text / Title Case, preserving any abbreviations and misspellings of the name (e.g. 'O-Ring', 'Hex Bolt', 'Ball Bearing', 'Oil Seal', 'Gasket', 'Plug'). CRITICAL: Do NOT include specifications, dimensions, thread sizes, materials, or parenthetical details in part_name (e.g. for 'O-RING (15.5 x 2.4 FKM)' output 'O-Ring'; for 'HEX BOLT M12x45' output 'Hex Bolt'; for 'BALL BEARING 6205' output 'Ball Bearing') — always separate and move those additional details to specification!"
 
