@@ -771,6 +771,34 @@ async def _ensure_component_library_node_column_startup() -> None:
         print(f"[STARTUP SCHEMA ERROR] Failed to ensure library_node_id column: {e}", flush=True)
 
 
+async def _ensure_extraction_order_columns_startup() -> None:
+    from app.core.database import AsyncSessionLocal
+    from sqlalchemy import text
+    try:
+        async with AsyncSessionLocal() as db:
+            for table_name in ("components", "jobs", "spares"):
+                await db.execute(text(f"ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS extraction_order INTEGER;"))
+                await db.execute(text(f"""
+                    WITH ordered AS (
+                        SELECT id,
+                               ROW_NUMBER() OVER (
+                                   PARTITION BY vessel_id, source_manual_id
+                                   ORDER BY page_reference ASC NULLS LAST, created_at ASC, id ASC
+                               ) AS rn
+                        FROM {table_name}
+                        WHERE extraction_order IS NULL
+                    )
+                    UPDATE {table_name} t
+                    SET extraction_order = o.rn
+                    FROM ordered o
+                    WHERE t.id = o.id;
+                """))
+            await db.commit()
+            print("[STARTUP SCHEMA] Ensured extraction_order column exists and backfilled on components, jobs, and spares.", flush=True)
+    except Exception as e:
+        print(f"[STARTUP SCHEMA ERROR] Failed to ensure extraction_order columns: {e}", flush=True)
+
+
 async def _sanitize_spares_specifications_startup() -> None:
     from app.core.database import AsyncSessionLocal
     from sqlalchemy import text
@@ -1039,6 +1067,10 @@ async def _log_ai_config() -> None:
         await _ensure_component_library_node_column_startup()
     except Exception as e:
         print(f"[STARTUP SCHEMA ERROR] Failed to run library_node_id migration: {e}", flush=True)
+    try:
+        await _ensure_extraction_order_columns_startup()
+    except Exception as e:
+        print(f"[STARTUP SCHEMA ERROR] Failed to run extraction_order migration: {e}", flush=True)
     try:
         await _sanitize_spares_specifications_startup()
     except Exception as e:
