@@ -922,6 +922,8 @@ DEFAULT_PROMPTS: dict[str, dict] = {
 
             "- REMARKS COLUMN: values like 'USH-20', 'USH-50', 'RMB-24' are model/sub-assembly variant tags — store in spare_model (in ALL CAPS), NOT in part_name or drawing_number.\n"
 
+            "- TYPE COLUMN RULE (CRITICAL): If a table has a 'Type' column (e.g. 'No. | Description | Type | Size' or 'Type | Material | Qty'), NEVER capture the 'Type' column values in part_number! Store the 'Type' column value in spare_model (in ALL CAPS), or if spare_model already holds the main equipment model, capture it in specification as 'Type: <value>' (never output a bare 'Type' label without its value). When no catalog Part No. column exists alongside 'Type' and 'No./Size/Ref. No.', capture 'No.' / 'Ref. No.' in part_number with its prefix ('No. <val>' / 'Ref No. <val>') and 'Size' in specification ('Size: <val>').\n"
+
             "- POSITION NUMBER EXTRACTION RULE (STRICT):\n"
 
             "    1. Capture drawing_position ONLY when the table or column is clearly identified as 'Position No.', 'Pos.', 'Pos. No.', 'Position', or similar position-related labels. If not, keep drawing_position empty (null).\n"
@@ -4103,6 +4105,8 @@ async def _extract_entities_from_page_image_with_openai(
 
                 "\n\nREMARKS COLUMN: values like 'USH-20', 'USH-50', 'RMB-24' are model/sub-assembly tags — put in spare_model, NOT part_name or drawing_number."
 
+                "\n\nTYPE COLUMN RULE (CRITICAL): If a table has a 'Type' column (e.g. 'No. | Description | Type | Size'), NEVER put 'Type' column values into part_number! Capture 'Type' values in spare_model (ALL CAPS) — or in specification as 'Type: <value>' with its actual value (never output a bare 'Type' label without a value). Capture 'No.' / 'Ref. No.' in part_number with its prefix ('No. <val>' / 'Ref No. <val>') when no catalog Part No. column exists, and capture 'Size' in specification ('Size: <val>')."
+
                 "\n\nCount every TABLE data row (excluding column headers), then output exactly that many JSON records. "
 
                 "Do not stop early. "
@@ -4339,6 +4343,8 @@ async def _extract_entities_from_page_image_with_claude(
                 "\n6. Read all text in its natural orientation, including landscape or rotated drawings."
 
                 "\n\nREMARKS COLUMN: values like 'USH-20', 'USH-50', 'RMB-24' are model/sub-assembly tags — put in spare_model, NOT part_name or drawing_number."
+
+                "\n\nTYPE COLUMN RULE (CRITICAL): If a table has a 'Type' column (e.g. 'No. | Description | Type | Size'), NEVER put 'Type' column values into part_number! Capture 'Type' values in spare_model (ALL CAPS) — or in specification as 'Type: <value>' with its actual value (never output a bare 'Type' label without a value). Capture 'No.' / 'Ref. No.' in part_number with its prefix ('No. <val>' / 'Ref No. <val>') when no catalog Part No. column exists, and capture 'Size' in specification ('Size: <val>')."
 
                 "\n\nCount every TABLE data row (excluding column headers), then output exactly that many JSON records. "
 
