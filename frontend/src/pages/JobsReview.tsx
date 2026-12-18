@@ -332,6 +332,7 @@ function JobEditor({
   onCancel,
   onSplit,
   openManualInNewTab,
+  onPdfReferenceChange,
 }: {
   title: string
   submitLabel: string
@@ -348,6 +349,7 @@ function JobEditor({
     name: string | null | undefined,
     pages: string | number | null | undefined
   ) => void
+  onPdfReferenceChange?: (pdfRef: string) => void
 }) {
   const [form, setForm] = useState<JobForm>(() => toForm(initial))
   const initialId = initial?.id
@@ -469,7 +471,14 @@ function JobEditor({
         </div>
         <div>
           <label className="mb-1 block text-xs text-slate-400">PDF Reference (Source File)</label>
-          <select value={form.pdf_reference} onChange={(e) => set('pdf_reference', e.target.value)} className="w-full rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-sm text-white focus:border-sky-500 focus:outline-none">
+          <select
+            value={form.pdf_reference}
+            onChange={(e) => {
+              set('pdf_reference', e.target.value)
+              onPdfReferenceChange?.(e.target.value)
+            }}
+            className="w-full rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-sm text-white focus:border-sky-500 focus:outline-none"
+          >
             <option value="">Select PDF Reference</option>
             {sourceFiles.map((file) => (
               <option key={file} value={file}>{file}</option>
@@ -703,6 +712,11 @@ const JobsReview: React.FC = () => {
   const [selectedJob, setSelectedJob] = useState<Job | null>(null)
   const [editingJob, setEditingJob] = useState<Job | null>(null)
   const [createDraft, setCreateDraft] = useState<Partial<Job> | null>(null)
+  const [editorPdfRef, setEditorPdfRef] = useState<string>('')
+
+  React.useEffect(() => {
+    setEditorPdfRef(editingJob?.pdf_reference ?? createDraft?.pdf_reference ?? '')
+  }, [editingJob, createDraft])
   const [actionMessage, setActionMessage] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
   const [edits, setEdits] = useState<Record<string, InlineJobEdit>>({})
@@ -771,6 +785,23 @@ const JobsReview: React.FC = () => {
     queryFn: () => apiClient.get(`/vessels/${vesselId}/jobs/source-files`).then((r) => r.data.items as string[]),
     enabled: !!vesselId,
   })
+
+  const manualsQuery = useQuery({
+    queryKey: ['job-manuals-lookup', vesselId],
+    queryFn: () => apiClient.get(`/vessels/${vesselId}/manuals`, { params: { page: 1, page_size: 500 } }).then((r) => r.data),
+    enabled: !!vesselId,
+  })
+
+  const manualByFilename = useMemo(() => {
+    const map = new Map<string, { id: string; original_filename: string }>()
+    const items = (manualsQuery.data?.items ?? []) as Array<{ id: string; original_filename: string }>
+    items.forEach((m) => {
+      if (m.original_filename) {
+        map.set(m.original_filename.trim().toLowerCase(), m)
+      }
+    })
+    return map
+  }, [manualsQuery.data?.items])
 
   const frequenciesQuery = useQuery({
     queryKey: ['job-frequencies', vesselId],
@@ -1794,44 +1825,77 @@ const JobsReview: React.FC = () => {
         ) : null}
       </div>
 
-      {/* Fullpage Modal overlay for Job Editor */}
-      {(editingJob || createDraft) && (
-        <div className="fixed inset-0 z-50 overflow-y-auto bg-black/60 backdrop-blur-sm p-4 flex justify-center items-start">
-          <div className="relative w-full max-w-4xl rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl my-8">
-            {editingJob ? (
-              <JobEditor
-                title="Edit Job"
-                submitLabel="Save Changes"
-                initial={editingJob}
-                components={componentOptions}
-                rankOptions={rankOptions}
-                sourceFiles={sourceFilesQuery.data ?? []}
-                isPending={saveJobMutation.isPending}
-                onCancel={() => setEditingJob(null)}
-                onSplit={() => {
-                  setCreateDraft(editingJob)
-                  setEditingJob(null)
-                }}
-                onSubmit={(payload) => saveJobMutation.mutate({ id: editingJob.id, payload })}
-                openManualInNewTab={openManualInNewTab}
-              />
-            ) : (
-              <JobEditor
-                title="Add Job"
-                submitLabel="Create Job"
-                initial={createDraft!}
-                components={componentOptions}
-                rankOptions={rankOptions}
-                sourceFiles={sourceFilesQuery.data ?? []}
-                isPending={createJobMutation.isPending}
-                onCancel={() => setCreateDraft(null)}
-                onSubmit={(payload) => createJobMutation.mutate(payload)}
-                openManualInNewTab={openManualInNewTab}
-              />
-            )}
+      {/* Side-by-Side Modal overlay for Job Editor + Complete Manual Preview */}
+      {(editingJob || createDraft) && (() => {
+        const activeJob = editingJob ?? createDraft
+        const normalizedPdf = (editorPdfRef || activeJob?.pdf_reference || '').trim().toLowerCase()
+        const matchedManual = normalizedPdf ? manualByFilename.get(normalizedPdf) : undefined
+        const editorManualId =
+          matchedManual?.id ??
+          (editorPdfRef === (activeJob?.pdf_reference ?? '') ? activeJob?.source_manual_id : null) ??
+          null
+        const editorManualName =
+          matchedManual?.original_filename ||
+          editorPdfRef ||
+          activeJob?.source_manual_name ||
+          activeJob?.pdf_reference ||
+          null
+        const editorDefaultPage = activeJob?.source_page_number ?? activeJob?.page_reference ?? (editorManualId ? 1 : null)
+
+        return (
+          <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm p-3 sm:p-4 flex items-center justify-center">
+            <div className="relative w-full max-w-[96vw] h-[90vh] rounded-2xl border border-slate-800 bg-slate-900 p-4 sm:p-6 shadow-2xl flex flex-col lg:flex-row gap-4 overflow-hidden">
+              <div className="w-full lg:w-1/2 h-full overflow-y-auto pr-1 sm:pr-2">
+                {editingJob ? (
+                  <JobEditor
+                    title="Edit Job"
+                    submitLabel="Save Changes"
+                    initial={editingJob}
+                    components={componentOptions}
+                    rankOptions={rankOptions}
+                    sourceFiles={sourceFilesQuery.data ?? []}
+                    isPending={saveJobMutation.isPending}
+                    onCancel={() => setEditingJob(null)}
+                    onSplit={() => {
+                      setCreateDraft(editingJob)
+                      setEditingJob(null)
+                    }}
+                    onSubmit={(payload) => saveJobMutation.mutate({ id: editingJob.id, payload })}
+                    openManualInNewTab={openManualInNewTab}
+                    onPdfReferenceChange={setEditorPdfRef}
+                  />
+                ) : (
+                  <JobEditor
+                    title="Add Job"
+                    submitLabel="Create Job"
+                    initial={createDraft!}
+                    components={componentOptions}
+                    rankOptions={rankOptions}
+                    sourceFiles={sourceFilesQuery.data ?? []}
+                    isPending={createJobMutation.isPending}
+                    onCancel={() => setCreateDraft(null)}
+                    onSubmit={(payload) => createJobMutation.mutate(payload)}
+                    openManualInNewTab={openManualInNewTab}
+                    onPdfReferenceChange={setEditorPdfRef}
+                  />
+                )}
+              </div>
+              <div className="w-full lg:w-1/2 h-full flex flex-col min-h-0">
+                <ManualPagePreview
+                  vesselId={vesselId!}
+                  manualId={editorManualId}
+                  manualName={editorManualName}
+                  title="Manual Preview"
+                  subtitle="Jump to page, zoom, or drag to pan"
+                  defaultPages={editorDefaultPage}
+                  panelClassName="w-full h-full"
+                  showTextSnippet={false}
+                />
+              </div>
+            </div>
           </div>
-        </div>
-      )}
+        )
+      })()}
 
       {showSnipModal && vesselId && (
         <SnipExtractJobsModal

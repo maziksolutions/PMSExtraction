@@ -283,9 +283,10 @@ const ManualPagePreview: React.FC<ManualPagePreviewProps> = ({
     }
   }
 
-  // Mouse wheel zoom centered at mouse cursor position
+  // Mouse wheel / pinch zoom centered at cursor; allow 2-finger touchpad panning when deltaX is present
   const handleWheelZoom = (e: React.WheelEvent<HTMLDivElement>) => {
     if (isSnipMode) return
+    if (!e.ctrlKey && !e.metaKey && Math.abs(e.deltaX) > 0) return
     e.preventDefault()
     e.stopPropagation()
 
