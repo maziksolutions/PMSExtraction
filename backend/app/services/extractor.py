@@ -3052,23 +3052,30 @@ async def _extract_with_claude(
 
 
 
+    model_lower = model_id.lower()
+    model_max_cap = 8192 if ("claude-3-5" in model_lower or "claude-3-haiku" in model_lower or "claude-3-opus" in model_lower) else 64000
+
     rows: list[dict] = []
 
     for attempt, cap in enumerate(caps):
 
-        api_max_tokens = min(cap, 8192)
+        api_max_tokens = min(cap, model_max_cap)
 
-        message = await client.messages.create(
-
-            model=model_id,
-
-            max_tokens=api_max_tokens,
-
-            system=system_arg,
-
-            messages=[{"role": "user", "content": user_message}],
-
-        )
+        if api_max_tokens > 16384:
+            async with client.messages.stream(
+                model=model_id,
+                max_tokens=api_max_tokens,
+                system=system_arg,
+                messages=[{"role": "user", "content": user_message}],
+            ) as stream:
+                message = await stream.get_final_message()
+        else:
+            message = await client.messages.create(
+                model=model_id,
+                max_tokens=api_max_tokens,
+                system=system_arg,
+                messages=[{"role": "user", "content": user_message}],
+            )
 
         try:
 
@@ -4443,23 +4450,30 @@ async def _extract_entities_from_page_image_with_claude(
 
         ]
 
+        model_lower = model_id.lower()
+        model_max_cap = 8192 if ("claude-3-5" in model_lower or "claude-3-haiku" in model_lower or "claude-3-opus" in model_lower) else 64000
+
         records: list[dict] = []
 
         for attempt, cap in enumerate(caps):
 
-            api_max_tokens = min(cap, 8192)
+            api_max_tokens = min(cap, model_max_cap)
 
-            message = await client.messages.create(
-
-                model=model_id,
-
-                max_tokens=api_max_tokens,
-
-                system=prompt_cfg["system"],
-
-                messages=[{"role": "user", "content": user_content}],
-
-            )
+            if api_max_tokens > 16384:
+                async with client.messages.stream(
+                    model=model_id,
+                    max_tokens=api_max_tokens,
+                    system=prompt_cfg["system"],
+                    messages=[{"role": "user", "content": user_content}],
+                ) as stream:
+                    message = await stream.get_final_message()
+            else:
+                message = await client.messages.create(
+                    model=model_id,
+                    max_tokens=api_max_tokens,
+                    system=prompt_cfg["system"],
+                    messages=[{"role": "user", "content": user_content}],
+                )
 
             try:
 
