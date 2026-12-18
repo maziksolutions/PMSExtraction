@@ -1,12 +1,21 @@
 import React, { useEffect, useState, useRef } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { ChevronLeft, ChevronRight, FileSearch, Maximize2, RefreshCw, RotateCcw, RotateCw, Scissors, X, ZoomIn, ZoomOut, CheckCircle, Loader2 } from 'lucide-react'
+import { ChevronLeft, ChevronRight, FileSearch, Hand, Maximize2, RefreshCw, RotateCcw, RotateCw, Scissors, TextCursorInput, X, ZoomIn, ZoomOut, CheckCircle, Loader2 } from 'lucide-react'
 import apiClient from '@/api/client'
+
+interface PreviewTextWord {
+  x: number
+  y: number
+  w: number
+  h: number
+  t: string
+}
 
 interface PreviewPage {
   page_number: number
   text_excerpt?: string | null
   image_data_url?: string | null
+  text_words?: PreviewTextWord[]
   error?: string | null
 }
 
@@ -97,6 +106,7 @@ const ManualPagePreview: React.FC<ManualPagePreviewProps> = ({
   const [rotation, setRotation] = useState(0)
   const [activePageNumber, setActivePageNumber] = useState<number | null>(null)
   const [zoom, setZoom] = useState(1.0)
+  const [pointerMode, setPointerMode] = useState<'hand' | 'select'>('hand')
 
   // Snip Tool States
   const [isSnipMode, setIsSnipMode] = useState(false)
@@ -238,7 +248,7 @@ const ManualPagePreview: React.FC<ManualPagePreviewProps> = ({
   })
 
   const handlePanPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (isSnipMode) return
+    if (isSnipMode || pointerMode !== 'hand') return
     const container = e.currentTarget
     try {
       container.setPointerCapture(e.pointerId)
@@ -387,7 +397,11 @@ const ManualPagePreview: React.FC<ManualPagePreviewProps> = ({
             {page.image_data_url ? (
               <div
                 className={`overflow-auto rounded-lg border border-slate-800 bg-slate-900/70 ${
-                  !isSnipMode ? 'cursor-grab active:cursor-grabbing select-none' : ''
+                  isSnipMode
+                    ? ''
+                    : pointerMode === 'hand'
+                      ? 'cursor-grab active:cursor-grabbing select-none'
+                      : 'cursor-text select-text'
                 }`}
                 onPointerDown={handlePanPointerDown}
                 onPointerMove={handlePanPointerMove}
@@ -399,7 +413,7 @@ const ManualPagePreview: React.FC<ManualPagePreviewProps> = ({
                   className={`flex ${fullscreen ? 'min-w-max justify-center p-4' : 'min-w-max p-1.5'}`}
                   style={{ zoom: zoom }}
                 >
-                  <div className="relative inline-block select-none">
+                  <div className={`relative inline-block ${pointerMode === 'select' && !isSnipMode ? 'select-text' : 'select-none'}`}>
                     <img
                       ref={imgRef}
                       src={page.image_data_url}
@@ -416,6 +430,32 @@ const ManualPagePreview: React.FC<ManualPagePreviewProps> = ({
                         pointerEvents: 'none',
                       }}
                     />
+                    {pointerMode === 'select' && !isSnipMode && page.text_words && page.text_words.length > 0 && (
+                      <div
+                        className="absolute inset-0 z-10 overflow-hidden select-text cursor-text"
+                        style={{
+                          containerType: 'size',
+                          transform: rotation ? `rotate(${rotation}deg)` : undefined,
+                          transformOrigin: 'center center',
+                        }}
+                      >
+                        {page.text_words.map((word, idx) => (
+                          <span
+                            key={`${page.page_number}-${idx}`}
+                            className="absolute whitespace-nowrap leading-none text-transparent selection:bg-sky-400/35 selection:text-transparent"
+                            style={{
+                              left: `${word.x * 100}%`,
+                              top: `${word.y * 100}%`,
+                              width: `${word.w * 100}%`,
+                              height: `${word.h * 100}%`,
+                              fontSize: `clamp(6px, calc(${word.h} * 85cqh), 48px)`,
+                            }}
+                          >
+                            {word.t}{' '}
+                          </span>
+                        ))}
+                      </div>
+                    )}
                     {isSnipMode && (
                       <>
                         {/* Interaction overlay */}
@@ -620,8 +660,40 @@ const ManualPagePreview: React.FC<ManualPagePreviewProps> = ({
               )}
             </div>
 
-            {/* Right Part: Rotate, Zoom, Snip and Maximize */}
+            {/* Right Part: Pointer mode, Rotate, Zoom, Snip and Maximize */}
             <div className="flex items-center gap-1.5 ml-auto">
+              <div className="inline-flex items-center rounded border border-slate-700 bg-slate-900/90 p-0.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPointerMode('hand')
+                    setIsSnipMode(false)
+                  }}
+                  className={`rounded px-1.5 py-0.5 text-xs transition-colors flex items-center gap-1 ${
+                    pointerMode === 'hand' && !isSnipMode
+                      ? 'bg-sky-600 text-white'
+                      : 'text-slate-300 hover:bg-slate-800'
+                  }`}
+                  title="Hand pointer (drag to pan)"
+                >
+                  <Hand className="h-3 w-3" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPointerMode('select')
+                    setIsSnipMode(false)
+                  }}
+                  className={`rounded px-1.5 py-0.5 text-xs transition-colors flex items-center gap-1 ${
+                    pointerMode === 'select' && !isSnipMode
+                      ? 'bg-sky-600 text-white'
+                      : 'text-slate-300 hover:bg-slate-800'
+                  }`}
+                  title="Text select pointer (highlight and copy text)"
+                >
+                  <TextCursorInput className="h-3 w-3" />
+                </button>
+              </div>
               {enableSnipPush && (
                 <button
                   type="button"
@@ -929,8 +1001,43 @@ const ManualPagePreview: React.FC<ManualPagePreviewProps> = ({
                 ) : null}
               </div>
 
-              {/* Right part: Zoom/Rotate/Close */}
+              {/* Right part: Pointer mode, Zoom/Rotate/Close */}
               <div className="flex items-center gap-2">
+                <div className="inline-flex items-center rounded-lg border border-slate-700 bg-slate-900/90 p-0.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPointerMode('hand')
+                      setIsSnipMode(false)
+                    }}
+                    className={`rounded-md px-2 py-1 text-xs transition-colors flex items-center gap-1 ${
+                      pointerMode === 'hand' && !isSnipMode
+                        ? 'bg-sky-600 text-white'
+                        : 'text-slate-300 hover:bg-slate-800'
+                    }`}
+                    title="Hand pointer (drag to pan)"
+                  >
+                    <Hand className="h-3.5 w-3.5" />
+                    <span>Hand</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPointerMode('select')
+                      setIsSnipMode(false)
+                    }}
+                    className={`rounded-md px-2 py-1 text-xs transition-colors flex items-center gap-1 ${
+                      pointerMode === 'select' && !isSnipMode
+                        ? 'bg-sky-600 text-white'
+                        : 'text-slate-300 hover:bg-slate-800'
+                    }`}
+                    title="Text select pointer (highlight and copy text)"
+                  >
+                    <TextCursorInput className="h-3.5 w-3.5" />
+                    <span>Select</span>
+                  </button>
+                </div>
+                <div className="h-6 w-px bg-slate-800 mx-0.5" />
                 <button
                   type="button"
                   onClick={() => setZoom((z) => Math.max(0.5, z - 0.1))}

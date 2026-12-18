@@ -433,6 +433,7 @@ def _render_pdf_preview_pages_sync(
                 "page_number": page_number,
                 "text_excerpt": (page_text_lookup.get(page_number) or "")[:4000],
                 "image_data_url": None,
+                "text_words": [],
             }
             if 1 <= page_number <= len(doc):
                 page = doc.load_page(page_number - 1)
@@ -443,6 +444,34 @@ def _render_pdf_preview_pages_sync(
                 except Exception as render_exc:
                     logger.warning(f"PyMuPDF rendering error on page {page_number}: {render_exc}")
                     page_payload["image_data_url"] = None
+
+                try:
+                    rect = page.rect
+                    pw = rect.width or 1.0
+                    ph = rect.height or 1.0
+                    words_payload: list[dict[str, Any]] = []
+                    for word_tuple in page.get_text("words"):
+                        x0, y0, x1, y1, word_text = (
+                            word_tuple[0],
+                            word_tuple[1],
+                            word_tuple[2],
+                            word_tuple[3],
+                            word_tuple[4],
+                        )
+                        if not word_text:
+                            continue
+                        words_payload.append(
+                            {
+                                "x": round((x0 - rect.x0) / pw, 5),
+                                "y": round((y0 - rect.y0) / ph, 5),
+                                "w": round(max(0.0, x1 - x0) / pw, 5),
+                                "h": round(max(0.0, y1 - y0) / ph, 5),
+                                "t": word_text,
+                            }
+                        )
+                    page_payload["text_words"] = words_payload
+                except Exception as words_exc:
+                    logger.warning(f"PyMuPDF word extraction error on page {page_number}: {words_exc}")
 
                 if not page_payload["text_excerpt"]:
                     try:
@@ -467,6 +496,7 @@ def _render_pdf_preview_pages_sync(
                 "page_number": page_number,
                 "text_excerpt": (page_text_lookup.get(page_number) or "")[:4000],
                 "image_data_url": None,
+                "text_words": [],
             }
             if 1 <= page_number <= len(pdf.pages):
                 page = pdf.pages[page_number - 1]
@@ -476,6 +506,30 @@ def _render_pdf_preview_pages_sync(
                     )
                 except Exception:
                     page_payload["image_data_url"] = None
+                try:
+                    pw = float(page.width or 1.0)
+                    ph = float(page.height or 1.0)
+                    words_payload = []
+                    for word_item in page.extract_words() or []:
+                        word_text = word_item.get("text") or ""
+                        if not word_text:
+                            continue
+                        x0 = float(word_item.get("x0", 0.0))
+                        x1 = float(word_item.get("x1", 0.0))
+                        top = float(word_item.get("top", 0.0))
+                        bottom = float(word_item.get("bottom", 0.0))
+                        words_payload.append(
+                            {
+                                "x": round(x0 / pw, 5),
+                                "y": round(top / ph, 5),
+                                "w": round(max(0.0, x1 - x0) / pw, 5),
+                                "h": round(max(0.0, bottom - top) / ph, 5),
+                                "t": word_text,
+                            }
+                        )
+                    page_payload["text_words"] = words_payload
+                except Exception:
+                    page_payload["text_words"] = []
                 if not page_payload["text_excerpt"]:
                     try:
                         page_payload["text_excerpt"] = (page.extract_text() or "")[:4000]
