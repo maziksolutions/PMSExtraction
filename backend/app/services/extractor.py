@@ -3370,13 +3370,17 @@ def _dedupe_records(records: list[dict], extraction_type: str) -> list[dict]:
 
         else:
 
-            # Include drawing_number + drawing_position + spare_assembly + model heading so distinct parts that share a
-
-            # part_name or part_number under different assemblies/kits or model headings are not collapsed.
+            # Include drawing_number + drawing_position + spare_assembly + model heading + spec item ref
+            # so distinct parts that share a part_name or part_number under different item #s, assemblies/kits,
+            # or model headings are not collapsed.
+            from app.services.deduplication import extract_spare_spec_item_ref
 
             model_tag = extract_spare_model_heading(record).lower()
 
             assembly_tag = (record.get("spare_assembly") or "").strip().lower()
+            spec_item_tag = extract_spare_spec_item_ref(
+                record.get("specification") or record.get("specifications")
+            ).lower()
 
             key = "|".join([
 
@@ -3391,6 +3395,8 @@ def _dedupe_records(records: list[dict], extraction_type: str) -> list[dict]:
                 assembly_tag,
 
                 model_tag,
+
+                spec_item_tag,
 
                 str(record.get("source_page_number") or ""),
 
@@ -5979,7 +5985,21 @@ async def _consolidate_spares_for_manual(
 
 
 
-            is_exact_same_page_match = same_page and name_t and name_t == name_c and pn_t == pn_c and pos_t == pos_c
+            from app.services.deduplication import extract_spare_spec_item_ref
+
+            spec_ref_t = extract_spare_spec_item_ref(getattr(target, "specifications", None))
+            spec_ref_c = extract_spare_spec_item_ref(getattr(candidate, "specifications", None))
+            if spec_ref_t and spec_ref_c and spec_ref_t != spec_ref_c:
+                continue
+
+            is_exact_same_page_match = (
+                same_page
+                and name_t
+                and name_t == name_c
+                and pn_t == pn_c
+                and pos_t == pos_c
+                and (not spec_ref_t or not spec_ref_c or spec_ref_t == spec_ref_c)
+            )
 
 
 

@@ -341,6 +341,21 @@ def extract_spare_model_heading(spare_or_record: object) -> str:
     return ""
 
 
+_SPEC_ITEM_REF_RE = re.compile(
+    r"\b(?:ITEM|ITM|REF|REFERENCE|SERIAL|SER|PART\s*ITEM|NO)\s*(?:#|NO\.?)?\s*:\s*([^;\n|]+)",
+    re.IGNORECASE,
+)
+
+
+def extract_spare_spec_item_ref(spec: object) -> str:
+    """Extract normalized Item/Ref/Serial/No. identifier from a spare's specifications text."""
+    text = str(spec or "").strip()
+    if not text:
+        return ""
+    matches = [m.group(1).strip().upper() for m in _SPEC_ITEM_REF_RE.finditer(text) if m.group(1).strip()]
+    return "|".join(matches)
+
+
 def is_duplicate_spare(new: dict, existing: dict) -> bool:
     """
     F-07 criteria:
@@ -382,6 +397,12 @@ def is_duplicate_spare(new: dict, existing: dict) -> bool:
     dwg_new = (new.get("drawing_number") or "").strip().upper()
     dwg_ex = (existing.get("drawing_number") or "").strip().upper()
     if dwg_new and dwg_ex and dwg_new != dwg_ex:
+        return False
+
+    # --- specification Item # / Ref # / Serial # / No. check ---
+    spec_ref_new = extract_spare_spec_item_ref(new.get("specifications") or new.get("specification"))
+    spec_ref_ex = extract_spare_spec_item_ref(existing.get("specifications") or existing.get("specification"))
+    if spec_ref_new and spec_ref_ex and spec_ref_new != spec_ref_ex:
         return False
 
     # --- part name ---

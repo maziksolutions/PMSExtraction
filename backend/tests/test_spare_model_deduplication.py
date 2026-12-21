@@ -326,3 +326,25 @@ Device to be tested
 
     pages = [r["source_page_number"] for r in records]
     assert all(p == 98 for p in pages)
+
+
+def test_dedupe_and_is_duplicate_preserve_different_spec_item_refs():
+    """Spares on the same page sharing part_name and part_number under different Item #s must be preserved."""
+    from app.services.deduplication import is_duplicate_spare
+    from app.services.extractor import _dedupe_records
+
+    page9_rows = [
+        {"part_name": "Gasket, Service Valve", "part_number": "6L651101", "specification": "QTY: 1 PCS; ITEM #: 5", "source_page_number": 9},
+        {"part_name": "Gasket, Service Valve", "part_number": "6L651101", "specification": "QTY: 1 PCS; ITEM #: 14", "source_page_number": 9},
+        {"part_name": "Gasket, Service Valve", "part_number": "6L651101", "specification": "QTY: 1 PCS; ITEM #: 23", "source_page_number": 9},
+        {"part_name": "Gasket, Service Valve", "part_number": "6L651101", "specification": "QTY: 1 PCS; ITEM #: 32", "source_page_number": 9},
+        {"part_name": "Seal Cap (Henry)", "part_number": "EN99ZA018", "specification": "QTY: 1 PCS; ITEM #: 7A", "source_page_number": 9},
+        {"part_name": "Seal Cap (Henry)", "part_number": "EN99ZA018", "specification": "QTY: 1 PCS; ITEM #: 25A", "source_page_number": 9},
+    ]
+
+    deduped = _dedupe_records(page9_rows, "spare")
+    assert len(deduped) == 6
+
+    assert is_duplicate_spare(page9_rows[0], page9_rows[1]) is False
+    assert is_duplicate_spare(page9_rows[4], page9_rows[5]) is False
+    assert is_duplicate_spare(page9_rows[0], dict(page9_rows[0])) is True
