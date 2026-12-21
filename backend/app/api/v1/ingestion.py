@@ -3919,6 +3919,11 @@ async def _run_extract_selected_task(
 
                     locked_pages = (manual_pages_snapshot or {}).get(manual_id)
 
+                    set_extraction_state(
+                        vessel_id_str,
+                        active_page_numbers=list(m_pages) if m_pages else [],
+                    )
+
                     await auto_extract_from_manual(
 
                         manual_id,
@@ -4378,6 +4383,7 @@ async def extract_selected_manuals(
         status="running",
 
         active_manual_ids=runnable_manual_ids,
+        active_page_numbers=list(page_numbers) if page_numbers else [],
 
     )
 
@@ -5047,6 +5053,23 @@ async def get_manual_page_status(
         status_str = manual.status.value if hasattr(manual.status, "value") else str(manual.status or "")
 
         pages_data = []
+        from app.services.extractor import get_extraction_state
+        ext_state = get_extraction_state(str(vessel_id))
+        ext_is_running = (
+            ext_state.get("status") in ("running", "paused")
+            and (
+                str(manual_id) in (ext_state.get("active_manual_ids") or [])
+                or ext_state.get("current_manual_name") == manual.original_filename
+            )
+        )
+        active_pages: set[int] = set()
+        if ext_is_running:
+            for raw_p in ext_state.get("active_page_numbers") or []:
+                try:
+                    active_pages.add(int(raw_p))
+                except (TypeError, ValueError):
+                    pass
+
         for p in range(1, total_pages + 1):
             is_targeted = (p in component_pages) or (p in job_pages) or (p in spare_pages)
             page_items = items_by_page.get(p, [])
@@ -5058,9 +5081,11 @@ async def get_manual_page_status(
 
             if not is_targeted:
                 page_status = "skipped"
+            elif ext_is_running and active_pages:
+                page_status = "pending" if p in active_pages else "success"
             elif status_str == "failed":
                 page_status = "failed"
-            elif status_str in ["queued", "downloading", "converting", "translating", "scanning"]:
+            elif status_str in ["queued", "downloading", "converting", "translating", "scanning"] or ext_is_running:
                 page_status = "pending"
             else:
                 page_status = "success"

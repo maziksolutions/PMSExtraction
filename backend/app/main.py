@@ -580,6 +580,14 @@ async def _check_vessel4_status() -> None:
     except Exception as e:
         print(f"[M29/E32 DIAG/RECOVERY ERROR] Failed: {e}", flush=True)
 
+    try:
+        from app.services.extractor import clear_stale_extraction_states
+        cleared_states = clear_stale_extraction_states()
+        if cleared_states:
+            print(f"[STARTUP EXTRACTION CLEANUP] Reset {cleared_states} stale Redis extraction state(s).", flush=True)
+    except Exception as e:
+        print(f"[STARTUP EXTRACTION CLEANUP ERROR] Failed: {e}", flush=True)
+
 
 async def _run_startup_backfill_and_backup() -> None:
     from app.core.database import AsyncSessionLocal

@@ -187,9 +187,8 @@ def set_extraction_state(
     current_manual_pages_done: int | None = None,
 
     detailed_status: str | None = None,
-
     active_manual_ids: list[str] | None = None,
-
+    active_page_numbers: list[int] | None = None,
 ) -> None:
 
     key = f"extraction_state:{vessel_id_str}"
@@ -237,9 +236,8 @@ def set_extraction_state(
             "current_manual_pages_done": 0,
 
             "detailed_status": None,
-
             "active_manual_ids": [],
-
+            "active_page_numbers": [],
         }
 
 
@@ -267,6 +265,7 @@ def set_extraction_state(
             state["detailed_status"] = None
 
             state["active_manual_ids"] = []
+            state["active_page_numbers"] = []
 
     if current_manual_name is not None:
 
@@ -291,6 +290,9 @@ def set_extraction_state(
     if active_manual_ids is not None:
 
         state["active_manual_ids"] = list(active_manual_ids)
+
+    if active_page_numbers is not None:
+        state["active_page_numbers"] = [int(p) for p in active_page_numbers]
 
 
 
@@ -341,30 +343,48 @@ def get_extraction_state(vessel_id_str: str) -> dict[str, Any]:
 
 
     return _extract_state.get(
-
         vessel_id_str,
-
         {
-
             "total": 0,
-
             "done": 0,
-
             "status": "idle",
-
             "current_manual_name": None,
-
             "current_manual_pages_total": 0,
-
             "current_manual_pages_done": 0,
-
             "detailed_status": None,
-
             "active_manual_ids": [],
-
         },
-
     )
+
+
+def clear_stale_extraction_states() -> int:
+    """Reset any 'running' or 'paused' extraction states in Redis on server startup."""
+    cleared = 0
+    _extract_state.clear()
+    try:
+        r = _get_sync_redis()
+        if not r:
+            return 0
+        for key in r.scan_iter(match="extraction_state:*"):
+            try:
+                raw = r.get(key)
+                if not raw:
+                    continue
+                state = json.loads(raw)
+                if state.get("status") in ("running", "paused"):
+                    state["status"] = "failed"
+                    state["current_manual_name"] = None
+                    state["current_manual_pages_total"] = 0
+                    state["current_manual_pages_done"] = 0
+                    state["detailed_status"] = "Extraction was interrupted by server restart. Please try re-extracting."
+                    state["active_manual_ids"] = []
+                    r.set(key, json.dumps(state), ex=3600)
+                    cleared += 1
+            except Exception as inner_exc:
+                logger.debug("Failed to reset stale extraction key %s: %s", key, inner_exc)
+    except Exception as exc:
+        logger.debug("Failed to scan stale extraction states in Redis: %s", exc)
+    return cleared
 
 
 
