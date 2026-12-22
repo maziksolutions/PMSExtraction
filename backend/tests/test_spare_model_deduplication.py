@@ -348,3 +348,62 @@ def test_dedupe_and_is_duplicate_preserve_different_spec_item_refs():
     assert is_duplicate_spare(page9_rows[0], page9_rows[1]) is False
     assert is_duplicate_spare(page9_rows[4], page9_rows[5]) is False
     assert is_duplicate_spare(page9_rows[0], dict(page9_rows[0])) is True
+
+
+@pytest.mark.asyncio
+async def test_consolidate_spares_preserves_distinct_item_refs_in_specification():
+    """_consolidate_spares_for_manual must read Spare.specification (singular) and keep distinct Item #s."""
+    class MockSpare:
+        def __init__(self, id_val, part_name, part_number, specification, page_ref):
+            self.id = id_val
+            self.part_name = part_name
+            self.part_number = part_number
+            self.drawing_position = None
+            self.drawing_number = None
+            self.spare_model = "5H80"
+            self.spare_assembly = "AC Compressor 5H80"
+            self.assembly_description = None
+            self.spare_maker = None
+            self.specification = specification
+            self.page_reference = page_ref
+            self.component_id = None
+            self.is_critical = False
+            self.confidence_score = 90
+            self.is_deleted = False
+            self.is_duplicate = False
+            self.merged_into_id = None
+            self.vessel_id = None
+            self.tenant_id = None
+            self.source_manual_id = None
+
+    vessel_id = uuid.uuid4()
+    tenant_id = uuid.uuid4()
+    manual = MagicMock()
+    manual.id = uuid.uuid4()
+
+    s1 = MockSpare(uuid.uuid4(), "Gasket, Service Valve", "6L651101", "QTY: 1 PCS; ITEM #: 5", 9)
+    s2 = MockSpare(uuid.uuid4(), "Gasket, Service Valve", "6L651101", "QTY: 1 PCS; ITEM #: 14", 9)
+    s3 = MockSpare(uuid.uuid4(), "Gasket, Service Valve", "6L651101", "QTY: 1 PCS; ITEM #: 23", 9)
+    s4 = MockSpare(uuid.uuid4(), "Gasket, Service Valve", "6L651101", "QTY: 1 PCS; ITEM #: 32", 9)
+
+    db = AsyncMock()
+
+    class MockResult:
+        def __init__(self, items):
+            self.items = items
+        def scalars(self):
+            return self
+        def all(self):
+            return self.items
+
+    db.execute.side_effect = [MockResult([s1, s2, s3, s4])]
+
+    merged_count = await _consolidate_spares_for_manual(
+        db=db,
+        manual=manual,
+        vessel_id=vessel_id,
+        tenant_id=tenant_id,
+    )
+
+    assert merged_count == 0
+    assert all(not s.is_deleted for s in (s1, s2, s3, s4))

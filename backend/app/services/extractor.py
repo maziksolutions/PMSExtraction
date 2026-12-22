@@ -5987,8 +5987,12 @@ async def _consolidate_spares_for_manual(
 
             from app.services.deduplication import extract_spare_spec_item_ref
 
-            spec_ref_t = extract_spare_spec_item_ref(getattr(target, "specifications", None))
-            spec_ref_c = extract_spare_spec_item_ref(getattr(candidate, "specifications", None))
+            spec_ref_t = extract_spare_spec_item_ref(
+                getattr(target, "specification", None) or getattr(target, "specifications", None)
+            )
+            spec_ref_c = extract_spare_spec_item_ref(
+                getattr(candidate, "specification", None) or getattr(candidate, "specifications", None)
+            )
             if spec_ref_t and spec_ref_c and spec_ref_t != spec_ref_c:
                 continue
 
