@@ -12,7 +12,15 @@ from app.core.database import get_db
 from app.core.security import get_password_hash
 from app.deps import get_current_user, require_role
 from app.models.user import User, UserRole
-from app.schemas.user import UserCreate, UserListResponse, UserResponse, UserUpdate
+from app.models.vessel import VesselProject, VesselProjectUser
+from app.schemas.user import (
+    UserCreate,
+    UserListResponse,
+    UserResponse,
+    UserUpdate,
+    UserVesselAssignmentsOut,
+    UserVesselAssignmentsUpdate,
+)
 
 router = APIRouter()
 
@@ -201,3 +209,96 @@ async def delete_user(
     user.is_active = False
     db.add(user)
     await db.commit()
+
+
+@router.get(
+    "/{user_id}/vessels",
+    response_model=UserVesselAssignmentsOut,
+    status_code=status.HTTP_200_OK,
+    summary="List vessel IDs assigned to a user (super_admin only)",
+)
+async def get_user_vessel_assignments(
+    user_id: uuid.UUID,
+    _: Annotated[User, Depends(require_role(UserRole.super_admin))],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> UserVesselAssignmentsOut:
+    """Return the list of vessel IDs currently assigned to the given user."""
+    user_res = await db.execute(
+        select(User).where(User.id == user_id, User.is_deleted == False)
+    )
+    if user_res.scalar_one_or_none() is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+
+    rows = await db.execute(
+        select(VesselProjectUser.vessel_id).where(
+            VesselProjectUser.user_id == user_id,
+            VesselProjectUser.is_deleted == False,
+        )
+    )
+    return UserVesselAssignmentsOut(user_id=user_id, vessel_ids=list(rows.scalars().all()))
+
+
+@router.put(
+    "/{user_id}/vessels",
+    response_model=UserVesselAssignmentsOut,
+    status_code=status.HTTP_200_OK,
+    summary="Set vessel assignments for a user (super_admin only)",
+)
+async def update_user_vessel_assignments(
+    user_id: uuid.UUID,
+    body: UserVesselAssignmentsUpdate,
+    _: Annotated[User, Depends(require_role(UserRole.super_admin))],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> UserVesselAssignmentsOut:
+    """Replace the user's assigned vessels with the provided list of vessel IDs."""
+    user_res = await db.execute(
+        select(User).where(User.id == user_id, User.is_deleted == False)
+    )
+    user: User | None = user_res.scalar_one_or_none()
+    if user is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+
+    desired_ids = list(dict.fromkeys(body.vessel_ids))
+    if desired_ids:
+        valid_res = await db.execute(
+            select(VesselProject.id).where(
+                VesselProject.id.in_(desired_ids),
+                VesselProject.tenant_id == user.tenant_id,
+                VesselProject.is_deleted == False,
+            )
+        )
+        valid_set = set(valid_res.scalars().all())
+        missing = [str(vid) for vid in desired_ids if vid not in valid_set]
+        if missing:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Vessel(s) not found: {', '.join(missing)}",
+            )
+
+    existing_res = await db.execute(
+        select(VesselProjectUser).where(VesselProjectUser.user_id == user_id)
+    )
+    existing_by_vessel = {row.vessel_id: row for row in existing_res.scalars().all()}
+    desired_set = set(desired_ids)
+
+    for vid, row in existing_by_vessel.items():
+        if vid in desired_set:
+            row.is_deleted = False
+            row.role = user.role.value
+        else:
+            row.is_deleted = True
+        db.add(row)
+
+    for vid in desired_ids:
+        if vid not in existing_by_vessel:
+            db.add(
+                VesselProjectUser(
+                    tenant_id=user.tenant_id,
+                    vessel_id=vid,
+                    user_id=user.id,
+                    role=user.role.value,
+                )
+            )
+
+    await db.commit()
+    return UserVesselAssignmentsOut(user_id=user_id, vessel_ids=desired_ids)

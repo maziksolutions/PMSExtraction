@@ -8,6 +8,7 @@ import {
   Pencil,
   UserX,
   KeyRound,
+  Ship,
   Eye,
   EyeOff,
   X,
@@ -350,6 +351,222 @@ const ResetPasswordModal: React.FC<ResetPasswordModalProps> = ({ user, onClose, 
 }
 
 // ---------------------------------------------------------------------------
+// Vessel Assignment Modal
+// ---------------------------------------------------------------------------
+
+interface VesselSummary {
+  id: string
+  name: string
+  imo_number?: string | null
+  vessel_type?: string | null
+}
+
+interface VesselAssignmentModalProps {
+  user: User
+  onClose: () => void
+  onSuccess: (email: string, count: number) => void
+}
+
+const VesselAssignmentModal: React.FC<VesselAssignmentModalProps> = ({
+  user,
+  onClose,
+  onSuccess,
+}) => {
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
+  const [initialized, setInitialized] = useState(false)
+  const [search, setSearch] = useState('')
+  const [serverError, setServerError] = useState<string | null>(null)
+
+  const { data: vesselsData, isLoading: loadingVessels } = useQuery({
+    queryKey: ['vessels', 'all-for-assignment'],
+    queryFn: async () => {
+      const response = await apiClient.get<PaginatedList<VesselSummary>>(
+        '/vessels?page=1&page_size=100'
+      )
+      return response.data
+    },
+  })
+
+  const { data: assignedData, isLoading: loadingAssigned } = useQuery({
+    queryKey: ['user-vessels', user.id],
+    queryFn: async () => {
+      const response = await apiClient.get<{ user_id: string; vessel_ids: string[] }>(
+        `/users/${user.id}/vessels`
+      )
+      return response.data
+    },
+  })
+
+  React.useEffect(() => {
+    if (assignedData && !initialized) {
+      setSelectedIds(new Set(assignedData.vessel_ids))
+      setInitialized(true)
+    }
+  }, [assignedData, initialized])
+
+  const saveMutation = useMutation({
+    mutationFn: async (vesselIds: string[]) => {
+      await apiClient.put(`/users/${user.id}/vessels`, { vessel_ids: vesselIds })
+    },
+    onSuccess: () => {
+      onSuccess(user.email, selectedIds.size)
+      onClose()
+    },
+    onError: (err: Error) => {
+      setServerError(err.message)
+    },
+  })
+
+  const vessels = vesselsData?.items ?? []
+  const filteredVessels = vessels.filter((v) => {
+    const q = search.trim().toLowerCase()
+    if (!q) return true
+    return (
+      v.name.toLowerCase().includes(q) ||
+      (v.imo_number ?? '').toLowerCase().includes(q) ||
+      (v.vessel_type ?? '').toLowerCase().includes(q)
+    )
+  })
+
+  const toggleVessel = (id: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
+      <div className="w-full max-w-lg rounded-xl border border-slate-700 bg-slate-900 p-6 shadow-2xl">
+        <div className="mb-4 flex items-center justify-between">
+          <div>
+            <h2 className="text-lg font-semibold text-slate-100">Assign Vessels</h2>
+            <p className="mt-0.5 text-xs text-slate-400">
+              {user.full_name} ({user.email})
+            </p>
+          </div>
+          <button
+            onClick={onClose}
+            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-slate-200"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+
+        {user.role === UserRole.SuperAdmin && (
+          <div className="mb-4 rounded-lg border border-violet-700/40 bg-violet-950/30 px-3 py-2 text-xs text-violet-300">
+            Super Admins automatically have access to all vessels in the organisation.
+          </div>
+        )}
+
+        {serverError && (
+          <div className="mb-4 flex items-center gap-2 rounded-lg border border-red-700/50 bg-red-900/20 px-3 py-2.5 text-xs text-red-400">
+            <AlertCircle className="h-4 w-4 shrink-0" />
+            <span>{serverError}</span>
+          </div>
+        )}
+
+        <div className="mb-3 flex items-center gap-2">
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search vessels by name or IMO..."
+            className="flex-1 rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-sm text-slate-100 placeholder-slate-500 outline-none focus:border-sky-500"
+          />
+          <button
+            type="button"
+            onClick={() => setSelectedIds(new Set(vessels.map((v) => v.id)))}
+            className="rounded-lg border border-slate-700 px-2.5 py-2 text-xs text-slate-300 hover:bg-slate-800"
+          >
+            Select All
+          </button>
+          <button
+            type="button"
+            onClick={() => setSelectedIds(new Set())}
+            className="rounded-lg border border-slate-700 px-2.5 py-2 text-xs text-slate-300 hover:bg-slate-800"
+          >
+            Clear
+          </button>
+        </div>
+
+        <div className="max-h-72 overflow-y-auto rounded-lg border border-slate-800 bg-slate-950/40 divide-y divide-slate-800/60">
+          {loadingVessels || loadingAssigned ? (
+            <div className="flex items-center justify-center py-10 text-xs text-slate-400 gap-2">
+              <Loader2 className="h-4 w-4 animate-spin text-sky-400" />
+              Loading vessels...
+            </div>
+          ) : filteredVessels.length === 0 ? (
+            <div className="py-8 text-center text-xs text-slate-500">
+              No vessels match your search.
+            </div>
+          ) : (
+            filteredVessels.map((v) => {
+              const checked = selectedIds.has(v.id)
+              return (
+                <label
+                  key={v.id}
+                  className="flex cursor-pointer items-center justify-between px-3.5 py-2.5 hover:bg-slate-800/40"
+                >
+                  <div className="flex items-center gap-3">
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() => toggleVessel(v.id)}
+                      className="h-4 w-4 rounded border-slate-600 bg-slate-800 text-sky-500 focus:ring-sky-500"
+                    />
+                    <div>
+                      <p className="text-sm font-medium text-slate-200">{v.name}</p>
+                      <p className="text-xs text-slate-500">
+                        {v.imo_number ? `IMO ${v.imo_number}` : 'No IMO'}
+                        {v.vessel_type ? ` • ${v.vessel_type}` : ''}
+                      </p>
+                    </div>
+                  </div>
+                </label>
+              )
+            })
+          )}
+        </div>
+
+        <div className="mt-4 flex items-center justify-between pt-1">
+          <span className="text-xs text-slate-400">
+            {selectedIds.size} of {vessels.length} vessel(s) selected
+          </span>
+          <div className="flex gap-3">
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-lg border border-slate-700 px-4 py-2 text-sm text-slate-300 hover:bg-slate-800"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={saveMutation.isPending || loadingVessels || loadingAssigned}
+              onClick={() => {
+                setServerError(null)
+                saveMutation.mutate(Array.from(selectedIds))
+              }}
+              className="flex items-center gap-2 rounded-lg bg-sky-500 px-4 py-2 text-sm font-semibold text-white hover:bg-sky-400 disabled:bg-sky-800 disabled:text-sky-400"
+            >
+              {saveMutation.isPending ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Ship className="h-4 w-4" />
+              )}
+              Save Access
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------------------
 // Users page
 // ---------------------------------------------------------------------------
 
@@ -359,6 +576,7 @@ const Users: React.FC = () => {
   const [showAddModal, setShowAddModal] = useState(false)
   const [editingUser, setEditingUser] = useState<User | null>(null)
   const [resetPasswordUser, setResetPasswordUser] = useState<User | null>(null)
+  const [vesselAssignUser, setVesselAssignUser] = useState<User | null>(null)
   const [statusMessage, setStatusMessage] = useState<string | null>(null)
   const [page, setPage] = useState(1)
 
@@ -518,6 +736,16 @@ const Users: React.FC = () => {
                         >
                           <Pencil className="h-3.5 w-3.5" />
                         </button>
+                        {/* Assign vessels */}
+                        {u.role !== UserRole.SuperAdmin && (
+                          <button
+                            onClick={() => setVesselAssignUser(u)}
+                            className="rounded p-1.5 text-slate-400 hover:bg-slate-700 hover:text-emerald-400"
+                            title="Assign vessels"
+                          >
+                            <Ship className="h-3.5 w-3.5" />
+                          </button>
+                        )}
                         {/* Reset password */}
                         <button
                           onClick={() => setResetPasswordUser(u)}
@@ -585,6 +813,17 @@ const Users: React.FC = () => {
           user={resetPasswordUser}
           onClose={() => setResetPasswordUser(null)}
           onSuccess={(email) => setStatusMessage(`Password updated for ${email}.`)}
+        />
+      )}
+
+      {/* Vessel Assignment Modal */}
+      {vesselAssignUser && (
+        <VesselAssignmentModal
+          user={vesselAssignUser}
+          onClose={() => setVesselAssignUser(null)}
+          onSuccess={(email, count) =>
+            setStatusMessage(`Updated vessel access for ${email} (${count} vessel${count === 1 ? '' : 's'}).`)
+          }
         />
       )}
     </div>

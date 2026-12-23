@@ -66,3 +66,12 @@ class UserListResponse(BaseModel):
     page: int
     page_size: int
     pages: int
+
+
+class UserVesselAssignmentsOut(BaseModel):
+    user_id: uuid.UUID
+    vessel_ids: list[uuid.UUID]
+
+
+class UserVesselAssignmentsUpdate(BaseModel):
+    vessel_ids: list[uuid.UUID]
