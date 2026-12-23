@@ -1130,9 +1130,17 @@ async def login(
     The JWT payload contains: user_id, email, role, tenant_id.
     """
     result = await db.execute(
-        select(User).where(func.lower(User.email) == payload.email.strip().lower(), User.is_deleted == False)
+        select(User)
+        .where(func.lower(User.email) == payload.email.strip().lower(), User.is_deleted == False)
+        .order_by(User.is_active.desc(), User.created_at.desc())
     )
-    user: User | None = result.scalar_one_or_none()
+    matched_users = list(result.scalars().all())
+    # Prefer exact email case match, then any case-insensitive match whose password verifies
+    matched_users.sort(key=lambda u: 0 if u.email == payload.email.strip() else 1)
+    user: User | None = next(
+        (u for u in matched_users if verify_password(payload.password, u.hashed_password)),
+        matched_users[0] if matched_users else None,
+    )
 
     if user is None or not verify_password(payload.password, user.hashed_password):
         raise HTTPException(
