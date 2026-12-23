@@ -942,7 +942,7 @@ DEFAULT_PROMPTS: dict[str, dict] = {
 
             "- REMARKS COLUMN: values like 'USH-20', 'USH-50', 'RMB-24' are model/sub-assembly variant tags — store in spare_model (in ALL CAPS), NOT in part_name or drawing_number.\n"
 
-            "- TYPE COLUMN RULE (CRITICAL): If a table has a 'Type' column (e.g. 'No. | Description | Type | Size' or 'Type | Material | Qty'), NEVER capture the 'Type' column values in part_number! Store the 'Type' column value in spare_model (in ALL CAPS), or if spare_model already holds the main equipment model, capture it in specification as 'Type: <value>' (never output a bare 'Type' label without its value). When no catalog Part No. column exists alongside 'Type' and 'No./Size/Ref. No.', capture 'No.' / 'Ref. No.' in part_number with its prefix ('No. <val>' / 'Ref No. <val>') and 'Size' in specification ('Size: <val>').\n"
+            "- SYMBOL, TYPE & CAPACITY COLUMNS RULE (CRITICAL): If a table has a 'Symbol' column (e.g. 'Symbol | Description | Type | Capacity | Qty' with schematic tags like 'K1', 'S1', 'RY1', 'F1', 'MCB1'), NEVER capture 'Symbol' column values in part_number! Store 'Symbol' in specification as 'Symbol: <value>'. If a table has a 'Type' column (e.g. 'No. | Description | Type | Size' or 'Symbol | Description | Type | Capacity'), NEVER capture 'Type' column values in part_number! Store 'Type' in spare_model (in ALL CAPS), or if spare_model already holds the main equipment model, capture it in specification as 'Type: <value>' (never output a bare 'Type' label without its value). If a table has a 'Capacity' or 'Rating' column, ALWAYS capture it in specification as 'Capacity: <value>' (e.g. 'Capacity: 10A 250V'). When no catalog Part No. column exists alongside 'Type' and 'No./Size/Ref. No.', capture 'No.' / 'Ref. No.' in part_number with its prefix ('No. <val>' / 'Ref No. <val>') and 'Size' in specification ('Size: <val>').\n"
 
             "- POSITION NUMBER EXTRACTION RULE (STRICT):\n"
 
@@ -952,9 +952,9 @@ DEFAULT_PROMPTS: dict[str, dict] = {
 
             "- PART NUMBER EXTRACTION RULE (STRICT):\n"
 
-            "    1. If an explicit catalog Part Number column is present (e.g. PC.NO, CODE NO, PART NO):\n"
+            "    1. If an explicit catalog Part Number column is present (e.g. Part No., Part no, P/N, Part Number, Maker's Part No., PC.NO, CODE NO):\n"
 
-            "       \u2022 Capture that catalog number in part_number cleanly WITHOUT prefixing column header labels like 'Part Number', 'Part No.', 'Code No.', or 'PC. NO.'.\n"
+            "       \u2022 ALWAYS capture that catalog number in part_number cleanly WITHOUT prefixing column header labels like 'Part Number', 'Part No.', 'Code No.', or 'PC. NO.' — never omit the Part No. column.\n"
 
             "       \u2022 If an Item #, Itm #, Item No., Ref #, Reference No., Serial #, Serial No., or No. column (including '#' in place of 'No.') is also present in the table, you MUST include that item reference in the specification column with its header label (e.g. 'Item No: 5; ...', 'Ref No: 12; ...') — NEVER omit it.\n"
 
@@ -2467,6 +2467,15 @@ def normalize_spare_part_number_and_position(
     if pn.lower() in ("none", "null", "n/a", "-"):
 
         pn = ""
+
+    # Never keep a schematic/table Symbol label in part_number; move it to specification
+    if pn:
+        m_sym = re.match(r"^Symbol\s*(?:No\.?|#)?\s*[:.#-]?\s*(.+)$", pn, re.I)
+        if m_sym and m_sym.group(1).strip():
+            sym_tag = f"Symbol: {m_sym.group(1).strip()}"
+            if sym_tag.lower() not in spec.lower():
+                spec = f"{sym_tag}; {spec}".strip("; ") if spec else sym_tag
+            pn = ""
 
     if pos.lower() in ("none", "null", "n/a", "-"):
 
@@ -4138,7 +4147,7 @@ async def _extract_entities_from_page_image_with_openai(
 
                 "\n\nREMARKS COLUMN: values like 'USH-20', 'USH-50', 'RMB-24' are model/sub-assembly tags — put in spare_model, NOT part_name or drawing_number."
 
-                "\n\nTYPE COLUMN RULE (CRITICAL): If a table has a 'Type' column (e.g. 'No. | Description | Type | Size'), NEVER put 'Type' column values into part_number! Capture 'Type' values in spare_model (ALL CAPS) — or in specification as 'Type: <value>' with its actual value (never output a bare 'Type' label without a value). Capture 'No.' / 'Ref. No.' in part_number with its prefix ('No. <val>' / 'Ref No. <val>') when no catalog Part No. column exists, and capture 'Size' in specification ('Size: <val>')."
+                "\n\nSYMBOL, TYPE & CAPACITY COLUMNS RULE (CRITICAL): If a table has a 'Symbol' column (e.g. 'Symbol | Description | Type | Capacity | Qty' with schematic tags like 'K1', 'S1', 'RY1', 'F1'), NEVER put 'Symbol' values into part_number — capture them in specification as 'Symbol: <value>'. If a table has a 'Type' column (e.g. 'No. | Description | Type | Size' or 'Symbol | Description | Type | Capacity'), NEVER put 'Type' column values into part_number! Capture 'Type' values in spare_model (ALL CAPS) — or in specification as 'Type: <value>' with its actual value (never output a bare 'Type' label without a value). If a table has a 'Capacity' or 'Rating' column, ALWAYS capture it in specification as 'Capacity: <value>'. Capture 'No.' / 'Ref. No.' in part_number with its prefix ('No. <val>' / 'Ref No. <val>') when no catalog Part No. column exists, and capture 'Size' in specification ('Size: <val>')."
 
                 "\n\nCount every TABLE data row (excluding column headers), then output exactly that many JSON records. "
 
@@ -4377,7 +4386,7 @@ async def _extract_entities_from_page_image_with_claude(
 
                 "\n\nREMARKS COLUMN: values like 'USH-20', 'USH-50', 'RMB-24' are model/sub-assembly tags — put in spare_model, NOT part_name or drawing_number."
 
-                "\n\nTYPE COLUMN RULE (CRITICAL): If a table has a 'Type' column (e.g. 'No. | Description | Type | Size'), NEVER put 'Type' column values into part_number! Capture 'Type' values in spare_model (ALL CAPS) — or in specification as 'Type: <value>' with its actual value (never output a bare 'Type' label without a value). Capture 'No.' / 'Ref. No.' in part_number with its prefix ('No. <val>' / 'Ref No. <val>') when no catalog Part No. column exists, and capture 'Size' in specification ('Size: <val>')."
+                "\n\nSYMBOL, TYPE & CAPACITY COLUMNS RULE (CRITICAL): If a table has a 'Symbol' column (e.g. 'Symbol | Description | Type | Capacity | Qty' with schematic tags like 'K1', 'S1', 'RY1', 'F1'), NEVER put 'Symbol' values into part_number — capture them in specification as 'Symbol: <value>'. If a table has a 'Type' column (e.g. 'No. | Description | Type | Size' or 'Symbol | Description | Type | Capacity'), NEVER put 'Type' column values into part_number! Capture 'Type' values in spare_model (ALL CAPS) — or in specification as 'Type: <value>' with its actual value (never output a bare 'Type' label without a value). If a table has a 'Capacity' or 'Rating' column, ALWAYS capture it in specification as 'Capacity: <value>'. Capture 'No.' / 'Ref. No.' in part_number with its prefix ('No. <val>' / 'Ref No. <val>') when no catalog Part No. column exists, and capture 'Size' in specification ('Size: <val>')."
 
                 "\n\nCount every TABLE data row (excluding column headers), then output exactly that many JSON records. "
 

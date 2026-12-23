@@ -7,6 +7,9 @@ import {
   UserPlus,
   Pencil,
   UserX,
+  KeyRound,
+  Eye,
+  EyeOff,
   X,
   Loader2,
   AlertCircle,
@@ -67,6 +70,7 @@ interface AddUserModalProps {
 const AddUserModal: React.FC<AddUserModalProps> = ({ onClose, tenantId }) => {
   const queryClient = useQueryClient()
   const [serverError, setServerError] = useState<string | null>(null)
+  const [showPassword, setShowPassword] = useState(false)
 
   const {
     register,
@@ -168,12 +172,22 @@ const AddUserModal: React.FC<AddUserModalProps> = ({ onClose, tenantId }) => {
               <label className="mb-1.5 block text-sm font-medium text-slate-300">
                 Temporary Password
               </label>
-              <input
-                {...register('password')}
-                type="password"
-                placeholder="Min 8 chars, 1 uppercase, 1 digit"
-                className="w-full rounded-lg border border-slate-700 bg-slate-800 px-3 py-2.5 text-sm text-slate-100 placeholder-slate-500 outline-none focus:border-sky-500"
-              />
+              <div className="relative">
+                <input
+                  {...register('password')}
+                  type={showPassword ? 'text' : 'password'}
+                  placeholder="Min 8 chars, 1 uppercase, 1 digit"
+                  className="w-full rounded-lg border border-slate-700 bg-slate-800 px-3 py-2.5 pr-10 text-sm text-slate-100 placeholder-slate-500 outline-none focus:border-sky-500"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((v) => !v)}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-200"
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                >
+                  {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
+              </div>
               {errors.password && (
                 <p className="mt-1 text-xs text-red-400">{errors.password.message}</p>
               )}
@@ -209,6 +223,133 @@ const AddUserModal: React.FC<AddUserModalProps> = ({ onClose, tenantId }) => {
 }
 
 // ---------------------------------------------------------------------------
+// Reset Password Modal
+// ---------------------------------------------------------------------------
+
+const resetPasswordSchema = z.object({
+  password: z
+    .string()
+    .min(8, 'Must be at least 8 characters')
+    .regex(/[A-Z]/, 'Must contain at least one uppercase letter')
+    .regex(/\d/, 'Must contain at least one digit'),
+})
+
+type ResetPasswordFormData = z.infer<typeof resetPasswordSchema>
+
+interface ResetPasswordModalProps {
+  user: User
+  onClose: () => void
+  onSuccess: (email: string) => void
+}
+
+const ResetPasswordModal: React.FC<ResetPasswordModalProps> = ({ user, onClose, onSuccess }) => {
+  const [serverError, setServerError] = useState<string | null>(null)
+  const [showPassword, setShowPassword] = useState(false)
+
+  const {
+    register,
+    handleSubmit,
+    formState: { errors, isSubmitting },
+  } = useForm<ResetPasswordFormData>({
+    resolver: zodResolver(resetPasswordSchema),
+  })
+
+  const resetMutation = useMutation({
+    mutationFn: async (password: string) => {
+      await apiClient.put(`/users/${user.id}`, { password })
+    },
+    onSuccess: () => {
+      onSuccess(user.email)
+      onClose()
+    },
+    onError: (err: Error) => {
+      setServerError(err.message)
+    },
+  })
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
+      <div className="w-full max-w-md rounded-xl border border-slate-700 bg-slate-900 p-6 shadow-2xl">
+        <div className="mb-5 flex items-center justify-between">
+          <div>
+            <h2 className="text-lg font-semibold text-slate-100">Reset Password</h2>
+            <p className="mt-0.5 text-xs text-slate-400">{user.full_name} ({user.email})</p>
+          </div>
+          <button
+            onClick={onClose}
+            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-slate-200"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+
+        {serverError && (
+          <div className="mb-4 flex items-center gap-2 rounded-lg border border-red-700/50 bg-red-900/20 px-3 py-2.5 text-xs text-red-400">
+            <AlertCircle className="h-4 w-4 shrink-0" />
+            <span>{serverError}</span>
+          </div>
+        )}
+
+        <form
+          onSubmit={handleSubmit((data) => {
+            setServerError(null)
+            resetMutation.mutate(data.password)
+          })}
+          className="space-y-4"
+        >
+          <div>
+            <label className="mb-1.5 block text-sm font-medium text-slate-300">
+              New Password
+            </label>
+            <div className="relative">
+              <input
+                {...register('password')}
+                type={showPassword ? 'text' : 'password'}
+                placeholder="Min 8 chars, 1 uppercase, 1 digit"
+                className="w-full rounded-lg border border-slate-700 bg-slate-800 px-3 py-2.5 pr-10 text-sm text-slate-100 placeholder-slate-500 outline-none focus:border-sky-500"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword((v) => !v)}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-200"
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
+              >
+                {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              </button>
+            </div>
+            {errors.password && (
+              <p className="mt-1 text-xs text-red-400">{errors.password.message}</p>
+            )}
+          </div>
+
+          <div className="flex justify-end gap-3 pt-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-lg border border-slate-700 px-4 py-2 text-sm text-slate-300 hover:bg-slate-800"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={isSubmitting || resetMutation.isPending}
+              className="flex items-center gap-2 rounded-lg bg-sky-500 px-4 py-2 text-sm font-semibold text-white hover:bg-sky-400 disabled:bg-sky-800 disabled:text-sky-400"
+            >
+              {resetMutation.isPending ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <KeyRound className="h-4 w-4" />
+              )}
+              Save Password
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------------------
 // Users page
 // ---------------------------------------------------------------------------
 
@@ -217,6 +358,8 @@ const Users: React.FC = () => {
   const queryClient = useQueryClient()
   const [showAddModal, setShowAddModal] = useState(false)
   const [editingUser, setEditingUser] = useState<User | null>(null)
+  const [resetPasswordUser, setResetPasswordUser] = useState<User | null>(null)
+  const [statusMessage, setStatusMessage] = useState<string | null>(null)
   const [page, setPage] = useState(1)
 
   const { data, isLoading, isError } = useQuery({
@@ -269,6 +412,18 @@ const Users: React.FC = () => {
           Add User
         </button>
       </div>
+
+      {statusMessage && (
+        <div className="flex items-center justify-between gap-2 rounded-lg border border-emerald-700/50 bg-emerald-900/20 px-4 py-2.5 text-xs text-emerald-300">
+          <div className="flex items-center gap-2">
+            <CheckCircle2 className="h-4 w-4 shrink-0" />
+            <span>{statusMessage}</span>
+          </div>
+          <button onClick={() => setStatusMessage(null)} className="text-emerald-400 hover:text-emerald-200">
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
 
       {/* Table */}
       <div className="rounded-xl border border-slate-800 bg-slate-900 shadow">
@@ -363,6 +518,14 @@ const Users: React.FC = () => {
                         >
                           <Pencil className="h-3.5 w-3.5" />
                         </button>
+                        {/* Reset password */}
+                        <button
+                          onClick={() => setResetPasswordUser(u)}
+                          className="rounded p-1.5 text-slate-400 hover:bg-slate-700 hover:text-amber-400"
+                          title="Reset password"
+                        >
+                          <KeyRound className="h-3.5 w-3.5" />
+                        </button>
                         {/* Deactivate — cannot deactivate yourself */}
                         {u.id !== currentUser?.id && u.is_active && (
                           <button
@@ -413,6 +576,15 @@ const Users: React.FC = () => {
         <AddUserModal
           onClose={() => setShowAddModal(false)}
           tenantId={currentUser.tenant_id}
+        />
+      )}
+
+      {/* Reset Password Modal */}
+      {resetPasswordUser && (
+        <ResetPasswordModal
+          user={resetPasswordUser}
+          onClose={() => setResetPasswordUser(null)}
+          onSuccess={(email) => setStatusMessage(`Password updated for ${email}.`)}
         />
       )}
     </div>

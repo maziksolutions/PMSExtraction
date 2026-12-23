@@ -6,7 +6,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jose import JWTError
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
@@ -1130,7 +1130,7 @@ async def login(
     The JWT payload contains: user_id, email, role, tenant_id.
     """
     result = await db.execute(
-        select(User).where(User.email == payload.email, User.is_deleted == False)
+        select(User).where(func.lower(User.email) == payload.email.strip().lower(), User.is_deleted == False)
     )
     user: User | None = result.scalar_one_or_none()
 
@@ -1336,7 +1336,7 @@ async def debug_cleanup_manual_components(
     from app.models.component import Component
     from app.models.ingestion import Manual
     import uuid
-    from sqlalchemy import select, update
+    from sqlalchemy import func, select, update
 
     try:
         mid = uuid.UUID(manual_id)

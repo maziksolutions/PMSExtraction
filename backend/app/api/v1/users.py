@@ -60,19 +60,19 @@ async def create_user(
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> UserResponse:
     """Create a new user account. Email must be unique across the entire system."""
-    # Check duplicate email
+    normalized_email = user_data.email.strip()
     existing = await db.execute(
-        select(User).where(User.email == user_data.email, User.is_deleted == False)
+        select(User).where(func.lower(User.email) == normalized_email.lower(), User.is_deleted == False)
     )
     if existing.scalar_one_or_none():
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail=f"User with email '{user_data.email}' already exists",
+            detail=f"User with email '{normalized_email}' already exists",
         )
 
     new_user = User(
         tenant_id=user_data.tenant_id,
-        email=user_data.email,
+        email=normalized_email,
         hashed_password=get_password_hash(user_data.password),
         full_name=user_data.full_name,
         role=user_data.role,
@@ -108,7 +108,7 @@ async def update_me(
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> UserResponse:
     """Update editable fields on the current user's profile (not role)."""
-    update_fields = user_data.model_dump(exclude_unset=True, exclude={"role", "is_active"})
+    update_fields = user_data.model_dump(exclude_unset=True, exclude={"role", "is_active", "password"})
     for field, value in update_fields.items():
         setattr(current_user, field, value)
     db.add(current_user)
@@ -158,7 +158,11 @@ async def update_user(
     if user is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
 
-    for field, value in user_data.model_dump(exclude_unset=True).items():
+    update_fields = user_data.model_dump(exclude_unset=True)
+    new_password = update_fields.pop("password", None)
+    if new_password:
+        user.hashed_password = get_password_hash(new_password)
+    for field, value in update_fields.items():
         setattr(user, field, value)
 
     db.add(user)
