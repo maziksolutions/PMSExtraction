@@ -94,6 +94,14 @@ from app.schemas.ingestion import (
 
 
 
+    DuplicateCheckFileResult,
+
+    DuplicateCheckRequest,
+
+    DuplicateCheckResponse,
+
+    DuplicateMatchOut,
+
     IngestionStartRequest,
 
 
@@ -114,6 +122,11 @@ from app.schemas.ingestion import (
 
 
 
+)
+
+from app.services.manual_deduplication import (
+    compute_manual_page_fingerprint,
+    find_duplicate_manuals,
 )
 
 
@@ -2393,51 +2406,21 @@ async def upload_manuals(
 
 
 
-        # Duplicate check via SHA-256
-
-
+        # Cross-vessel duplicate check via SHA-256 and normalized filename
 
         sha256 = _hashlib.sha256(content).hexdigest()
 
-
-
-        existing_hash = await db.execute(
-
-
-
-            select(Manual).where(
-
-
-
-                Manual.vessel_id == vessel_id,
-
-
-
-                Manual.tenant_id == current_user.tenant_id,
-
-
-
-                Manual.sha256_hash == sha256,
-
-
-
-                Manual.is_deleted == False,
-
-
-
-            ).limit(1)
-
-
-
+        dup_matches_list = await find_duplicate_manuals(
+            db=db,
+            tenant_id=current_user.tenant_id,
+            current_vessel_id=vessel_id,
+            candidates=[{"filename": filename, "sha256_hash": sha256}],
+            include_content_fingerprint=False,
         )
+        dup_matches = dup_matches_list[0] if dup_matches_list else []
+        is_dup = len(dup_matches) > 0
+        original_manual_id = dup_matches[0].manual_id if is_dup else None
 
-
-
-        original_manual = existing_hash.scalars().first()
-
-
-
-        is_dup = original_manual is not None
 
 
 
@@ -2469,7 +2452,7 @@ async def upload_manuals(
 
             is_duplicate=is_dup,
 
-            duplicate_of_id=original_manual.id if is_dup else None,
+            duplicate_of_id=original_manual_id,
 
             category=None,
 
@@ -5782,9 +5765,154 @@ async def delete_manual(
 
     await db.commit()
 
-
-
     return {"deleted": True}
+
+
+@router.post(
+    "/{vessel_id}/manuals/check-duplicates",
+    response_model=DuplicateCheckResponse,
+    summary="Check candidate filenames/hashes for duplicates across all vessels",
+)
+async def check_manual_duplicates(
+    vessel_id: uuid.UUID,
+    body: DuplicateCheckRequest,
+    current_user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> DuplicateCheckResponse:
+    """Pre-ingestion check against all existing manuals across all vessels in the tenant."""
+    await _get_vessel_or_404(vessel_id, db)
+
+    candidates = [
+        {
+            "filename": item.filename,
+            "file_size_bytes": item.file_size_bytes,
+            "sha256_hash": item.sha256_hash,
+        }
+        for item in body.files
+    ]
+    matches_per_file = await find_duplicate_manuals(
+        db=db,
+        tenant_id=current_user.tenant_id,
+        current_vessel_id=vessel_id,
+        candidates=candidates,
+        include_content_fingerprint=False,
+    )
+
+    results: list[DuplicateCheckFileResult] = []
+    duplicate_count = 0
+    for item, matches in zip(body.files, matches_per_file):
+        is_dup = len(matches) > 0
+        if is_dup:
+            duplicate_count += 1
+        results.append(
+            DuplicateCheckFileResult(
+                filename=item.filename,
+                is_duplicate=is_dup,
+                matches=[
+                    DuplicateMatchOut(
+                        manual_id=m.manual_id,
+                        vessel_id=m.vessel_id,
+                        vessel_name=m.vessel_name,
+                        original_filename=m.original_filename,
+                        page_count=m.page_count,
+                        match_type=m.match_type,
+                        match_label=m.match_label,
+                        is_same_vessel=m.is_same_vessel,
+                    )
+                    for m in matches
+                ],
+            )
+        )
+
+    return DuplicateCheckResponse(results=results, duplicate_count=duplicate_count)
+
+
+@router.post(
+    "/{vessel_id}/manuals/scan-duplicates",
+    summary="Scan existing manuals in this vessel against all vessels for duplicates",
+)
+async def scan_vessel_manual_duplicates(
+    vessel_id: uuid.UUID,
+    current_user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> dict[str, Any]:
+    """Scan manuals in ``vessel_id`` against all tenant manuals by hash, filename, and page content."""
+    await _get_vessel_or_404(vessel_id, db)
+
+    res = await db.execute(
+        select(Manual)
+        .options(undefer(Manual.extracted_text))
+        .where(
+            Manual.vessel_id == vessel_id,
+            Manual.tenant_id == current_user.tenant_id,
+            Manual.is_deleted == False,
+        )
+        .order_by(Manual.created_at.asc())
+    )
+    vessel_manuals = list(res.scalars().all())
+    if not vessel_manuals:
+        return {"scanned": 0, "flagged": 0}
+
+    candidates = [
+        {
+            "filename": m.original_filename,
+            "sha256_hash": m.sha256_hash,
+            "page_count": m.page_count,
+            "page_fingerprint": compute_manual_page_fingerprint(m.extracted_text),
+        }
+        for m in vessel_manuals
+    ]
+
+    matches_list = await find_duplicate_manuals(
+        db=db,
+        tenant_id=current_user.tenant_id,
+        current_vessel_id=vessel_id,
+        candidates=candidates,
+        include_content_fingerprint=True,
+    )
+
+    flagged = 0
+    for manual_obj, matches in zip(vessel_manuals, matches_list):
+        other_matches = [m for m in matches if m.manual_id != manual_obj.id]
+        if other_matches and not manual_obj.is_duplicate:
+            manual_obj.is_duplicate = True
+            manual_obj.duplicate_of_id = other_matches[0].manual_id
+            db.add(manual_obj)
+            flagged += 1
+
+    await db.commit()
+    return {"scanned": len(vessel_manuals), "flagged": flagged}
+
+
+@router.post(
+    "/{vessel_id}/manuals/{manual_id}/dismiss-duplicate",
+    summary="Dismiss duplicate warning on a manual",
+)
+async def dismiss_manual_duplicate(
+    vessel_id: uuid.UUID,
+    manual_id: uuid.UUID,
+    current_user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> dict[str, Any]:
+    await _get_vessel_or_404(vessel_id, db)
+
+    res = await db.execute(
+        select(Manual).where(
+            Manual.id == manual_id,
+            Manual.vessel_id == vessel_id,
+            Manual.tenant_id == current_user.tenant_id,
+            Manual.is_deleted == False,
+        )
+    )
+    manual = res.scalar_one_or_none()
+    if manual is None:
+        raise HTTPException(status_code=404, detail="Manual not found")
+
+    manual.is_duplicate = False
+    manual.duplicate_of_id = None
+    db.add(manual)
+    await db.commit()
+    return {"dismissed": True}
 
 
 

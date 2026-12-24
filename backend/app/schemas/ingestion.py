@@ -181,10 +181,45 @@ class ManualOut(BaseModel):
     sha256_hash: Optional[str] = None
     is_duplicate: bool = False
     duplicate_of_id: Optional[uuid.UUID] = None
+    duplicate_of_filename: Optional[str] = None
+    duplicate_of_vessel_id: Optional[uuid.UUID] = None
+    duplicate_of_vessel_name: Optional[str] = None
     created_at: datetime
     updated_at: datetime
 
     model_config = {"from_attributes": True}
+
+
+class DuplicateCheckFileItem(BaseModel):
+    filename: str
+    file_size_bytes: Optional[int] = None
+    sha256_hash: Optional[str] = None
+
+
+class DuplicateCheckRequest(BaseModel):
+    files: list[DuplicateCheckFileItem]
+
+
+class DuplicateMatchOut(BaseModel):
+    manual_id: uuid.UUID
+    vessel_id: uuid.UUID
+    vessel_name: str
+    original_filename: str
+    page_count: Optional[int] = None
+    match_type: str
+    match_label: str
+    is_same_vessel: bool
+
+
+class DuplicateCheckFileResult(BaseModel):
+    filename: str
+    is_duplicate: bool
+    matches: list[DuplicateMatchOut] = []
+
+
+class DuplicateCheckResponse(BaseModel):
+    results: list[DuplicateCheckFileResult]
+    duplicate_count: int
 
 
 class IngestionSessionOut(BaseModel):

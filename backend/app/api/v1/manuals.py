@@ -782,10 +782,31 @@ async def list_manuals(
         except Exception as exc:
             logger.warning("Could not compute sequence numbers in list_manuals: %s", exc)
 
+    dup_ids = [m.duplicate_of_id for m in manuals if getattr(m, "duplicate_of_id", None)]
+    dup_info_map: dict[uuid.UUID, tuple[str, uuid.UUID, str]] = {}
+    if dup_ids:
+        try:
+            from app.models.vessel import VesselProject
+
+            dup_res = await db.execute(
+                select(Manual.id, Manual.original_filename, Manual.vessel_id, VesselProject.name)
+                .join(VesselProject, VesselProject.id == Manual.vessel_id)
+                .where(Manual.id.in_(dup_ids))
+            )
+            for row in dup_res.all():
+                dup_info_map[row[0]] = (row[1], row[2], row[3])
+        except Exception as exc:
+            logger.warning("Could not resolve duplicate manual info: %s", exc)
+
     items = []
     for idx, m in enumerate(manuals, 1):
         out = ManualOut.model_validate(m)
         out.sequence_number = seq_map.get(m.id, idx)
+        if out.duplicate_of_id and out.duplicate_of_id in dup_info_map:
+            dup_fname, dup_vid, dup_vname = dup_info_map[out.duplicate_of_id]
+            out.duplicate_of_filename = dup_fname
+            out.duplicate_of_vessel_id = dup_vid
+            out.duplicate_of_vessel_name = dup_vname
         items.append(out)
 
     return {

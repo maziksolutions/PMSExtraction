@@ -137,6 +137,65 @@ const Ingestion: React.FC = () => {
   const [uploadError, setUploadError] = useState('')
   const fileInputRef = useRef<HTMLInputElement>(null)
 
+  // Cross-vessel duplicate check state
+  const [duplicateCheckPending, setDuplicateCheckPending] = useState(false)
+  const [duplicateModal, setDuplicateModal] = useState<{
+    mode: 'upload' | 'sharepoint'
+    results: Array<{
+      filename: string
+      is_duplicate: boolean
+      matches: Array<{
+        manual_id: string
+        vessel_id: string
+        vessel_name: string
+        original_filename: string
+        page_count?: number | null
+        match_type: string
+        match_label: string
+        is_same_vessel: boolean
+      }>
+    }>
+  } | null>(null)
+
+  const handleCheckAndUpload = async () => {
+    if (!vesselId || uploadFiles.length === 0) return
+    setDuplicateCheckPending(true)
+    try {
+      const res = await apiClient.post(`/vessels/${vesselId}/manuals/check-duplicates`, {
+        files: uploadFiles.map((f) => ({ filename: f.name, file_size_bytes: f.size })),
+      })
+      if (res.data?.duplicate_count > 0) {
+        setDuplicateModal({ mode: 'upload', results: res.data.results ?? [] })
+        return
+      }
+    } catch {
+      // Fallback to direct upload if pre-check fails
+    } finally {
+      setDuplicateCheckPending(false)
+    }
+    uploadMutation.mutate(uploadFiles)
+  }
+
+  const handleCheckAndStartSharePoint = async () => {
+    const selectedList = Object.values(selectedFiles)
+    if (!vesselId || selectedList.length === 0) return
+    setDuplicateCheckPending(true)
+    try {
+      const res = await apiClient.post(`/vessels/${vesselId}/manuals/check-duplicates`, {
+        files: selectedList.map((f) => ({ filename: f.name, file_size_bytes: f.size })),
+      })
+      if (res.data?.duplicate_count > 0) {
+        setDuplicateModal({ mode: 'sharepoint', results: res.data.results ?? [] })
+        return
+      }
+    } catch {
+      // Fallback to direct start if pre-check fails
+    } finally {
+      setDuplicateCheckPending(false)
+    }
+    startIngestionMutation.mutate()
+  }
+
   // Screening state for SharePoint flow
   const [screeningState, setScreeningState] = useState<{total: number; done: number; status: string} | null>(null)
   const screeningIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null)
@@ -551,11 +610,13 @@ const Ingestion: React.FC = () => {
                 </div>
               ) : (
                 <button
-                  onClick={() => uploadMutation.mutate(uploadFiles)}
-                  disabled={uploadMutation.isPending}
+                  onClick={handleCheckAndUpload}
+                  disabled={uploadMutation.isPending || duplicateCheckPending}
                   className="flex w-full items-center justify-center gap-2 rounded-lg bg-sky-600 py-2.5 text-sm font-medium text-white hover:bg-sky-500 disabled:opacity-60"
                 >
-                  {uploadMutation.isPending ? (
+                  {duplicateCheckPending ? (
+                    <><RefreshCw className="h-4 w-4 animate-spin" /> Checking duplicates...</>
+                  ) : uploadMutation.isPending ? (
                     <><RefreshCw className="h-4 w-4 animate-spin" /> Uploading...</>
                   ) : (
                     <><Upload className="h-4 w-4" /> Upload {uploadFiles.length} File{uploadFiles.length > 1 ? 's' : ''}</>
@@ -763,15 +824,18 @@ const Ingestion: React.FC = () => {
                   </div>
 
                   <button
-                    onClick={() => startIngestionMutation.mutate()}
+                    onClick={handleCheckAndStartSharePoint}
                     disabled={
                       Object.keys(selectedFiles).length === 0 ||
-                      startIngestionMutation.isPending
+                      startIngestionMutation.isPending ||
+                      duplicateCheckPending
                     }
                     className="flex items-center gap-2 rounded-lg bg-sky-600 px-4 py-1.5 text-sm font-semibold text-white hover:bg-sky-500 disabled:opacity-50"
                   >
                     <Play className="h-3.5 w-3.5" />
-                    {startIngestionMutation.isPending
+                    {duplicateCheckPending
+                      ? 'Checking...'
+                      : startIngestionMutation.isPending
                       ? 'Starting...'
                       : `Start Ingestion (${Object.keys(selectedFiles).length})`}
                   </button>
@@ -1266,6 +1330,110 @@ const Ingestion: React.FC = () => {
                   Update Selection
                 </button>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Cross-vessel Duplicate Warning Modal */}
+      {duplicateModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
+          <div className="w-full max-w-2xl rounded-xl border border-amber-700/50 bg-slate-900 p-6 shadow-2xl">
+            <div className="mb-4 flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <AlertCircle className="h-5 w-5 text-amber-400 shrink-0" />
+                <div>
+                  <h2 className="text-base font-semibold text-slate-100">
+                    Duplicate Manuals Detected
+                  </h2>
+                  <p className="text-xs text-slate-400 mt-0.5">
+                    The following file(s) match existing manuals in this or another vessel.
+                  </p>
+                </div>
+              </div>
+              <button
+                onClick={() => setDuplicateModal(null)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-slate-200"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="max-h-72 overflow-y-auto space-y-2.5 rounded-lg border border-slate-800 bg-slate-950/60 p-3">
+              {duplicateModal.results
+                .filter((r) => r.is_duplicate)
+                .map((r) => (
+                  <div
+                    key={r.filename}
+                    className="rounded-lg border border-amber-800/40 bg-amber-950/20 p-3 text-xs"
+                  >
+                    <p className="font-semibold text-amber-200">{r.filename}</p>
+                    <ul className="mt-1.5 space-y-1 text-slate-300">
+                      {r.matches.map((m) => (
+                        <li key={m.manual_id} className="flex items-center justify-between gap-2">
+                          <span>
+                            Matches <strong className="text-white">{m.original_filename}</strong> in{' '}
+                            <strong className="text-sky-300">{m.vessel_name}</strong>
+                            {m.page_count ? ` (${m.page_count} pp)` : ''}
+                          </span>
+                          <span className="rounded-full bg-amber-800/50 px-2 py-0.5 text-[10px] text-amber-200 shrink-0">
+                            {m.match_label}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ))}
+            </div>
+
+            <div className="mt-5 flex flex-wrap items-center justify-end gap-3">
+              <button
+                type="button"
+                onClick={() => setDuplicateModal(null)}
+                className="rounded-lg border border-slate-700 px-3.5 py-2 text-xs text-slate-300 hover:bg-slate-800"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const dupNames = new Set(
+                    duplicateModal.results.filter((r) => r.is_duplicate).map((r) => r.filename)
+                  )
+                  const mode = duplicateModal.mode
+                  setDuplicateModal(null)
+                  if (mode === 'upload') {
+                    const remaining = uploadFiles.filter((f) => !dupNames.has(f.name))
+                    setUploadFiles(remaining)
+                    if (remaining.length > 0) uploadMutation.mutate(remaining)
+                  } else {
+                    const nextSelected: Record<string, SPFile> = {}
+                    Object.entries(selectedFiles).forEach(([id, f]) => {
+                      if (!dupNames.has(f.name)) nextSelected[id] = f
+                    })
+                    setSelectedFiles(nextSelected)
+                    if (Object.keys(nextSelected).length > 0) startIngestionMutation.mutate()
+                  }
+                }}
+                className="rounded-lg border border-amber-600/50 bg-amber-900/40 px-3.5 py-2 text-xs font-semibold text-amber-200 hover:bg-amber-800/50"
+              >
+                Skip Duplicates & Continue
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const mode = duplicateModal.mode
+                  setDuplicateModal(null)
+                  if (mode === 'upload') {
+                    uploadMutation.mutate(uploadFiles)
+                  } else {
+                    startIngestionMutation.mutate()
+                  }
+                }}
+                className="rounded-lg bg-sky-600 px-4 py-2 text-xs font-semibold text-white hover:bg-sky-500"
+              >
+                Ingest All Anyway
+              </button>
             </div>
           </div>
         </div>

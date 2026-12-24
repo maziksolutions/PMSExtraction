@@ -15,6 +15,7 @@ import {
   ChevronDown,
   ChevronRight,
   Download,
+  X,
   XCircle,
   Upload,
   Zap,
@@ -66,6 +67,9 @@ interface Manual {
   target_model?: string | null
   is_duplicate: boolean
   duplicate_of_id: string | null
+  duplicate_of_filename?: string | null
+  duplicate_of_vessel_id?: string | null
+  duplicate_of_vessel_name?: string | null
   blob_storage_key?: string | null
   sharepoint_path?: string | null
   batch_number?: number | null
@@ -1912,6 +1916,29 @@ const ManualReview: React.FC = () => {
             </span>
           )}
         </button>
+
+        <button
+          type="button"
+          onClick={async () => {
+            try {
+              const res = await apiClient.post(`/vessels/${vesselId}/manuals/scan-duplicates`)
+              await refetch()
+              const flagged = res.data?.flagged ?? 0
+              alert(
+                flagged > 0
+                  ? `Found and flagged ${flagged} duplicate manual(s) across vessels.`
+                  : 'No new duplicate manuals found across vessels.'
+              )
+            } catch {
+              alert('Failed to scan for duplicate manuals.')
+            }
+          }}
+          className="flex items-center gap-1.5 rounded-lg border border-amber-600/40 bg-amber-950/30 hover:bg-amber-900/40 px-3 py-1.5 text-xs font-semibold text-amber-300 hover:text-amber-200 transition-colors shadow-sm"
+          title="Scan all manuals in this vessel against all other vessels by filename, file hash, and page content"
+        >
+          <Copy className="h-3.5 w-3.5 text-amber-400" />
+          <span>Scan Duplicates</span>
+        </button>
       </div>
 
       {/* Manuals table */}
@@ -2067,9 +2094,34 @@ const ManualReview: React.FC = () => {
                         </span>
                       )}
                       {m.is_duplicate && (
-                        <span className="inline-flex items-center gap-1 mt-0.5 rounded-full bg-amber-800/50 px-2 py-0.5 text-xs text-amber-300">
-                          <Copy className="h-3 w-3" />
-                          Duplicate
+                        <span
+                          className="inline-flex items-center gap-1 mt-0.5 rounded-full bg-amber-800/50 border border-amber-600/40 px-2 py-0.5 text-[11px] text-amber-300"
+                          title={
+                            m.duplicate_of_filename
+                              ? `Duplicate of "${m.duplicate_of_filename}"${m.duplicate_of_vessel_name ? ` in ${m.duplicate_of_vessel_name}` : ''}`
+                              : 'Duplicate manual detected'
+                          }
+                        >
+                          <Copy className="h-3 w-3 shrink-0" />
+                          <span className="truncate max-w-[160px]">
+                            Duplicate{m.duplicate_of_vessel_name ? ` · ${m.duplicate_of_vessel_name}` : ''}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={async (e) => {
+                              e.stopPropagation()
+                              try {
+                                await apiClient.post(`/vessels/${vesselId}/manuals/${m.id}/dismiss-duplicate`)
+                                refetch()
+                              } catch {
+                                // ignore
+                              }
+                            }}
+                            className="ml-0.5 rounded-full p-0.5 hover:bg-amber-700/60 text-amber-200"
+                            title="Dismiss duplicate warning"
+                          >
+                            <X className="h-2.5 w-2.5" />
+                          </button>
                         </span>
                       )}
                       {m.sharepoint_path && m.sharepoint_path.startsWith('http') && (

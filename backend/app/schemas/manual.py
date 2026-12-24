@@ -41,6 +41,11 @@ class ManualOut(BaseModel):
     reviewer_comments: Optional[str] = None
     supply_type: Optional[str] = None
     target_model: Optional[str] = None
+    is_duplicate: bool = False
+    duplicate_of_id: Optional[uuid.UUID] = None
+    duplicate_of_filename: Optional[str] = None
+    duplicate_of_vessel_id: Optional[uuid.UUID] = None
+    duplicate_of_vessel_name: Optional[str] = None
     created_at: datetime
     updated_at: datetime
 
