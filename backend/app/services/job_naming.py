@@ -413,6 +413,8 @@ def split_reference_entries(
         if pdf_key not in seen_pdfs:
             entries.append(f"{pdf_reference} (p.{page_reference})" if page_reference else pdf_reference)
             seen_pdfs.add(pdf_key)
+    elif page_reference and not entries:
+        entries.append(f"p.{page_reference}")
 
     return _unique_nonempty(entries)
 

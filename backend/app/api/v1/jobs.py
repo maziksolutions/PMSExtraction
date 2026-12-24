@@ -216,9 +216,9 @@ async def _apply_job_name_and_references(
             """), {"job_id": job.id, "original_job_name": job.job_name})
         job.job_name = resolved_name
     pdf_reference, primary_page, source_reference = summarize_reference_entries(reference_entries)
-    if pdf_reference is not None or not authoritative_description:
+    if pdf_reference is not None:
         job.pdf_reference = pdf_reference
-    if primary_page is not None or not authoritative_description:
+    if primary_page is not None:
         job.page_reference = primary_page
     job.source_reference = source_reference
     job.job_description = append_source_references_to_description(job.job_description, reference_entries)
