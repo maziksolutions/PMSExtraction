@@ -5592,6 +5592,26 @@ def _combine_unique_text_parts(*values: str | None) -> str | None:
 
 
 
+def _is_short_interval_for_merge(frequency: Any, frequency_type: Any) -> bool:
+    """Return True when interval is 1 month or less (daily <= 30d, weekly <= 4w, monthly == 1m, hourly <= 100h)."""
+    if frequency is None or frequency_type is None:
+        return False
+    try:
+        freq_val = int(frequency)
+    except (TypeError, ValueError):
+        return False
+    ft = (frequency_type.value if hasattr(frequency_type, "value") else str(frequency_type)).strip().lower()
+    if ft == "daily":
+        return 1 <= freq_val <= 30
+    if ft == "weekly":
+        return 1 <= freq_val <= 4
+    if ft == "monthly":
+        return freq_val == 1
+    if ft == "hourly":
+        return 1 <= freq_val <= 100
+    return False
+
+
 def _jobs_are_mergeable(left: Any, right: Any) -> bool:
 
     if getattr(left, "component_id", None) != getattr(right, "component_id", None):
@@ -5610,12 +5630,10 @@ def _jobs_are_mergeable(left: Any, right: Any) -> bool:
 
         return False
 
-    # Same component + same non-null frequency & frequency_type within the same manual -> merge into one job
-    if (
-        getattr(left, "source_manual_id", None) is not None
-        and getattr(left, "component_id", None) is not None
-        and getattr(left, "frequency", None) is not None
-        and getattr(left, "frequency_type", None) is not None
+    # Merge independent jobs on the same component/manual when frequency is 1 month or less
+    if getattr(left, "source_manual_id", None) is not None and _is_short_interval_for_merge(
+        getattr(left, "frequency", None),
+        getattr(left, "frequency_type", None),
     ):
         return True
 
@@ -6670,7 +6688,7 @@ async def _ai_link_records_to_components(
 
             "main_machinery": c.main_machinery,
 
-            "page_reference": c.page_reference or c.source_page_number
+            "page_reference": getattr(c, "page_reference", None) or getattr(c, "source_page_number", None)
 
         })
 
@@ -6700,7 +6718,7 @@ async def _ai_link_records_to_components(
 
                     "job_description": r.job_description[:400] if r.job_description else "",
 
-                    "page_reference": r.page_reference or r.source_page_number
+                    "page_reference": getattr(r, "page_reference", None) or getattr(r, "source_page_number", None)
 
                 })
 
@@ -6720,7 +6738,7 @@ async def _ai_link_records_to_components(
 
                     "drawing_number": r.drawing_number,
 
-                    "page_reference": r.page_reference or r.source_page_number
+                    "page_reference": getattr(r, "page_reference", None) or getattr(r, "source_page_number", None)
 
                 })
 
