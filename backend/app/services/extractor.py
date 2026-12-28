@@ -644,7 +644,9 @@ DEFAULT_PROMPTS: dict[str, dict] = {
 
             "  - GROUPED / ROWSPAN INTERVALS: When an interval cell (e.g. 'Every 500 hours', 'Monthly', '1000h') spans multiple task rows (leaving the Interval column blank on subsequent rows), apply that SAME interval to EVERY row in the group — NEVER leave those rows with frequency=null.\n"
 
-            "  - COMPLETE ROW COVERAGE: Extract EVERY data row in every maintenance table; do NOT skip rows or omit frequencies.\n\n"
+            "  - COMPLETE ROW COVERAGE: Extract EVERY data row in every maintenance table; do NOT skip rows or omit frequencies.\n"
+
+            "  - REPLACEMENT / CONSUMABLE & REGULAR MAINTENANCE PARTS TABLES: When a page has tables titled 'Consumable parts' or 'Regular maintenance parts' (with columns like 'Part number | Description | Qty | Frequency / Standard replacement period / Replacement interval'), extract EVERY row from ALL such tables as a maintenance/replacement job (e.g. 'Replace <Description> (<Part number>)') using the 'Frequency' or 'Standard replacement period' column for frequency & frequency_type (for '20,000 hours (6 years)', use frequency=20000, frequency_type='hourly'). NEVER skip a maintenance replacement table just because it has a 'Part number' column.\n\n"
 
             "FREQUENCY TYPE MAPPING (use ONLY these 5 types — no others):\n"
 
@@ -4224,7 +4226,7 @@ async def _extract_entities_from_page_image_with_openai(
 
                 "\n3. FREQUENCY RANGE RULE (CRITICAL): If frequency or maintenance interval is mentioned as a range (e.g. '4-6 months', '2 to 3 weeks', '500-1000 hrs'), ALWAYS capture the LOWEST frequency value as an integer (e.g. for '4-6 months', frequency MUST be 4, NOT 5 or 6). Never average the range or use the upper bound."
 
-                "\n4. TABULAR & MATRIX SCHEDULE RULE (CRITICAL): For tables with interval columns ('Daily | Weekly | Monthly | 3M | 6M | 1Y | 500h | 1000h', etc.) and checkmarks ('X', '●', '○', '✓', '*'), trace each row carefully to the exact marked column header(s) — never shift columns. If an interval cell spans multiple rows (rowspan / blank interval cells below it), apply that interval to EVERY row in the group (never leave them frequency=null). NEVER merge tasks with DIFFERENT frequencies into one job. Extract EVERY data row without skipping."
+                "\n4. TABULAR & MATRIX SCHEDULE RULE (CRITICAL): For tables with interval columns ('Daily | Weekly | Monthly | 3M | 6M | 1Y | 500h | 1000h', etc.) and checkmarks ('X', '●', '○', '✓', '*'), trace each row carefully to the exact marked column header(s) — never shift columns. If an interval cell spans multiple rows (rowspan / blank interval cells below it), apply that interval to EVERY row in the group (never leave them frequency=null). NEVER merge tasks with DIFFERENT frequencies into one job. For 'Consumable parts' or 'Regular maintenance parts' tables with 'Frequency' or 'Standard replacement period' columns (e.g. '20,000 hours (6 years)'), extract EVERY row as a replacement job even though it lists a Part number column. Extract EVERY data row without skipping."
 
                 "\n5. Format every non-empty line of job_description starting with /*-."
 
@@ -4465,7 +4467,7 @@ async def _extract_entities_from_page_image_with_claude(
 
                 "\n3. FREQUENCY RANGE RULE (CRITICAL): If frequency or maintenance interval is mentioned as a range (e.g. '4-6 months', '2 to 3 weeks', '500-1000 hrs'), ALWAYS capture the LOWEST frequency value as an integer (e.g. for '4-6 months', frequency MUST be 4, NOT 5 or 6). Never average the range or use the upper bound."
 
-                "\n4. TABULAR & MATRIX SCHEDULE RULE (CRITICAL): For tables with interval columns ('Daily | Weekly | Monthly | 3M | 6M | 1Y | 500h | 1000h', etc.) and checkmarks ('X', '●', '○', '✓', '*'), trace each row carefully to the exact marked column header(s) — never shift columns. If an interval cell spans multiple rows (rowspan / blank interval cells below it), apply that interval to EVERY row in the group (never leave them frequency=null). NEVER merge tasks with DIFFERENT frequencies into one job. Extract EVERY data row without skipping."
+                "\n4. TABULAR & MATRIX SCHEDULE RULE (CRITICAL): For tables with interval columns ('Daily | Weekly | Monthly | 3M | 6M | 1Y | 500h | 1000h', etc.) and checkmarks ('X', '●', '○', '✓', '*'), trace each row carefully to the exact marked column header(s) — never shift columns. If an interval cell spans multiple rows (rowspan / blank interval cells below it), apply that interval to EVERY row in the group (never leave them frequency=null). NEVER merge tasks with DIFFERENT frequencies into one job. For 'Consumable parts' or 'Regular maintenance parts' tables with 'Frequency' or 'Standard replacement period' columns (e.g. '20,000 hours (6 years)'), extract EVERY row as a replacement job even though it lists a Part number column. Extract EVERY data row without skipping."
 
                 "\n5. Format every non-empty line of job_description starting with /*-."
 
@@ -6698,105 +6700,65 @@ async def _ai_link_records_to_components(
 
         
 
-    mapping = {}
-
+    mapping: dict[str, Any] = {}
     batch_size = 30
+    batches = [records[i:i + batch_size] for i in range(0, len(records), batch_size)]
 
-    for i in range(0, len(records), batch_size):
+    system_prompt = (
+        "You are an expert maritime PMS data matching specialist.\n"
+        "Your task is to match each record (job or spare part) to the correct machinery component from the components list.\n\n"
+        "Match based on:\n"
+        "1. Maker & Model matching: Look closely at the maker and model name of the component, and check if the record references it.\n"
+        "2. Semantic connection: Look at the name of the component (e.g. 'Discharge Pump', 'Aeration Blower') and check if the record is associated with it.\n"
+        "3. Page proximity: Records are usually described on page numbers close to the component's page number.\n\n"
+        "Return ONLY a JSON object mapping each record's id (as key) to the correct component's id (as value), or null if the record cannot be mapped to any listed component. Example:\n"
+        "{\n"
+        "  \"record_id_1\": \"component_id_A\",\n"
+        "  \"record_id_2\": null\n"
+        "}\n"
+        "Return ONLY this JSON object. No explanation, no prose."
+    )
 
-        batch = records[i:i+batch_size]
+    sem = asyncio.Semaphore(4)
 
+    async def _run_batch(batch: list[Any]) -> dict[str, Any]:
         record_list = []
-
         for r in batch:
-
             if relation == "job":
-
                 record_list.append({
-
                     "id": str(r.id),
-
                     "job_name": r.job_name,
-
                     "job_code": r.job_code,
-
                     "job_description": r.job_description[:400] if r.job_description else "",
-
-                    "page_reference": getattr(r, "page_reference", None) or getattr(r, "source_page_number", None)
-
+                    "page_reference": getattr(r, "page_reference", None) or getattr(r, "source_page_number", None),
                 })
-
-            else:  # spare
-
+            else:
                 record_list.append({
-
                     "id": str(r.id),
-
                     "part_name": r.part_name,
-
                     "part_number": r.part_number,
-
                     "spare_model": r.spare_model,
-
                     "specification": r.specification,
-
                     "drawing_number": r.drawing_number,
-
-                    "page_reference": getattr(r, "page_reference", None) or getattr(r, "source_page_number", None)
-
+                    "page_reference": getattr(r, "page_reference", None) or getattr(r, "source_page_number", None),
                 })
-
-                
-
-        system_prompt = (
-
-            "You are an expert maritime PMS data matching specialist.\n"
-
-            "Your task is to match each record (job or spare part) to the correct machinery component from the components list.\n\n"
-
-            "Match based on:\n"
-
-            "1. Maker & Model matching: Look closely at the maker and model name of the component, and check if the record references it.\n"
-
-            "2. Semantic connection: Look at the name of the component (e.g. 'Discharge Pump', 'Aeration Blower') and check if the record is associated with it.\n"
-
-            "3. Page proximity: Records are usually described on page numbers close to the component's page number.\n\n"
-
-            "Return ONLY a JSON object mapping each record's id (as key) to the correct component's id (as value), or null if the record cannot be mapped to any listed component. Example:\n"
-
-            "{\n"
-
-            "  \"record_id_1\": \"component_id_A\",\n"
-
-            "  \"record_id_2\": null\n"
-
-            "}\n"
-
-            "Return ONLY this JSON object. No explanation, no prose."
-
-        )
-
         user_message = (
-
             f"Document: {filename}\n\n"
-
             f"Components:\n{json.dumps(comp_list, indent=2)}\n\n"
-
             f"Records to match:\n{json.dumps(record_list, indent=2)}"
-
         )
+        async with sem:
+            try:
+                res = await asyncio.wait_for(_call_llm_json(system_prompt, user_message), timeout=45.0)
+                return res if isinstance(res, dict) else {}
+            except Exception as exc:
+                logger.warning("LLM mapping batch timed out or failed for %s/%s: %s", filename, relation, exc)
+                return {}
 
-        
-
-        batch_mapping = await _call_llm_json(system_prompt, user_message)
-
-        if batch_mapping and isinstance(batch_mapping, dict):
-
-            for k, v in batch_mapping.items():
-
-                mapping[k] = v
-
-                
+    batch_results = await asyncio.gather(*(_run_batch(b) for b in batches))
+    for batch_mapping in batch_results:
+        for k, v in batch_mapping.items():
+            mapping[k] = v
 
     return mapping
 
@@ -9489,6 +9451,12 @@ async def auto_extract_from_manual(
 
             logger.warning("auto_extract_from_manual: completed extraction iterations for %s", filename)
 
+            set_extraction_state(
+                vessel_id_str,
+                current_manual_name=filename,
+                detailed_status="Linking records and consolidating jobs/spares...",
+            )
+
 
 
             try:
@@ -9537,17 +9505,19 @@ async def auto_extract_from_manual(
 
                 )
 
-                jobs_linked, spares_linked = await _link_records_to_components(
-
-                    db=post_db,
-
-                    manual=manual,
-
-                    vessel_id=vessel_id,
-
-                    tenant_id=tenant_id,
-
-                )
+                try:
+                    jobs_linked, spares_linked = await asyncio.wait_for(
+                        _link_records_to_components(
+                            db=post_db,
+                            manual=manual,
+                            vessel_id=vessel_id,
+                            tenant_id=tenant_id,
+                        ),
+                        timeout=90.0,
+                    )
+                except asyncio.TimeoutError:
+                    logger.warning("auto_extract_from_manual: _link_records_to_components timed out for %s; continuing consolidation", filename)
+                    jobs_linked, spares_linked = 0, 0
 
                 merged_jobs = await _consolidate_jobs_for_manual(
 
