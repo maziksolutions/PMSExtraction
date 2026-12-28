@@ -724,7 +724,7 @@ DEFAULT_PROMPTS: dict[str, dict] = {
 
             "- source_page_number from [PAGE N] markers — do not guess\n"
 
-            "- Extract EVERY distinct job item — do not merge different tasks into one\n"
+            "- Extract EVERY distinct job item — NEVER merge tasks with DIFFERENT frequencies (e.g. Monthly vs Yearly, 500h vs 2000h) into a single job; each distinct frequency MUST be its own job record\n"
 
             "- For maintenance schedule tables: each row/item = one job record\n"
 
@@ -3379,6 +3379,10 @@ def _dedupe_records(records: list[dict], extraction_type: str) -> list[dict]:
 
                     (record.get("job_code") or "").strip().lower(),
 
+                    str(record.get("frequency") or ""),
+
+                    (record.get("frequency_type") or "").strip().lower(),
+
                     str(record.get("source_page_number") or ""),
 
                 ]
@@ -4220,7 +4224,7 @@ async def _extract_entities_from_page_image_with_openai(
 
                 "\n3. FREQUENCY RANGE RULE (CRITICAL): If frequency or maintenance interval is mentioned as a range (e.g. '4-6 months', '2 to 3 weeks', '500-1000 hrs'), ALWAYS capture the LOWEST frequency value as an integer (e.g. for '4-6 months', frequency MUST be 4, NOT 5 or 6). Never average the range or use the upper bound."
 
-                "\n4. TABULAR & MATRIX SCHEDULE RULE (CRITICAL): For tables with interval columns ('Daily | Weekly | Monthly | 3M | 6M | 1Y | 500h | 1000h', etc.) and checkmarks ('X', '●', '○', '✓', '*'), trace each row carefully to the exact marked column header(s) — never shift columns. If an interval cell spans multiple rows (rowspan / blank interval cells below it), apply that interval to EVERY row in the group (never leave them frequency=null). Extract EVERY data row without skipping."
+                "\n4. TABULAR & MATRIX SCHEDULE RULE (CRITICAL): For tables with interval columns ('Daily | Weekly | Monthly | 3M | 6M | 1Y | 500h | 1000h', etc.) and checkmarks ('X', '●', '○', '✓', '*'), trace each row carefully to the exact marked column header(s) — never shift columns. If an interval cell spans multiple rows (rowspan / blank interval cells below it), apply that interval to EVERY row in the group (never leave them frequency=null). NEVER merge tasks with DIFFERENT frequencies into one job. Extract EVERY data row without skipping."
 
                 "\n5. Format every non-empty line of job_description starting with /*-."
 
@@ -4461,7 +4465,7 @@ async def _extract_entities_from_page_image_with_claude(
 
                 "\n3. FREQUENCY RANGE RULE (CRITICAL): If frequency or maintenance interval is mentioned as a range (e.g. '4-6 months', '2 to 3 weeks', '500-1000 hrs'), ALWAYS capture the LOWEST frequency value as an integer (e.g. for '4-6 months', frequency MUST be 4, NOT 5 or 6). Never average the range or use the upper bound."
 
-                "\n4. TABULAR & MATRIX SCHEDULE RULE (CRITICAL): For tables with interval columns ('Daily | Weekly | Monthly | 3M | 6M | 1Y | 500h | 1000h', etc.) and checkmarks ('X', '●', '○', '✓', '*'), trace each row carefully to the exact marked column header(s) — never shift columns. If an interval cell spans multiple rows (rowspan / blank interval cells below it), apply that interval to EVERY row in the group (never leave them frequency=null). Extract EVERY data row without skipping."
+                "\n4. TABULAR & MATRIX SCHEDULE RULE (CRITICAL): For tables with interval columns ('Daily | Weekly | Monthly | 3M | 6M | 1Y | 500h | 1000h', etc.) and checkmarks ('X', '●', '○', '✓', '*'), trace each row carefully to the exact marked column header(s) — never shift columns. If an interval cell spans multiple rows (rowspan / blank interval cells below it), apply that interval to EVERY row in the group (never leave them frequency=null). NEVER merge tasks with DIFFERENT frequencies into one job. Extract EVERY data row without skipping."
 
                 "\n5. Format every non-empty line of job_description starting with /*-."
 

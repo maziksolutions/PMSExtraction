@@ -92,3 +92,18 @@ def test_filter_text_to_pages_without_context_excludes_unmarked_pages():
     assert "[PAGE 10]" not in filtered
     assert "[CONTEXT PAGE 10]" not in filtered
     assert "[PAGE 12]" not in filtered
+
+
+def test_dedupe_records_preserves_same_job_name_with_different_frequencies():
+    from app.services.deduplication import is_duplicate_job
+    from app.services.extractor import _dedupe_records
+
+    rows = [
+        {"job_name": "Inspect valve", "job_code": "", "frequency": 1, "frequency_type": "monthly", "source_page_number": 32},
+        {"job_name": "Inspect valve", "job_code": "", "frequency": 1, "frequency_type": "yearly", "source_page_number": 32},
+        {"job_name": "Inspect valve", "job_code": "", "frequency": None, "frequency_type": None, "source_page_number": 32},
+    ]
+    deduped = _dedupe_records(rows, "job")
+    assert len(deduped) == 3
+    assert is_duplicate_job(rows[0], rows[1]) is False
+    assert is_duplicate_job(rows[0], rows[2]) is False

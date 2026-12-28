@@ -271,9 +271,12 @@ def is_duplicate_job(new: dict, existing: dict) -> bool:
     new_ftype = (new.get("frequency_type") or "").strip().lower()
     ex_ftype = (existing.get("frequency_type") or "").strip().lower()
 
-    freq_present = (new_freq is not None and new_freq != "") and (
-        ex_freq is not None and ex_freq != ""
-    )
+    new_has_freq = new_freq is not None and new_freq != ""
+    ex_has_freq = ex_freq is not None and ex_freq != ""
+    if new_has_freq != ex_has_freq:
+        return False
+
+    freq_present = new_has_freq and ex_has_freq
 
     if freq_present:
         try:
