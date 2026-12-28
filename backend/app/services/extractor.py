@@ -638,6 +638,14 @@ DEFAULT_PROMPTS: dict[str, dict] = {
 
             "  4. Section headings describing service tasks (e.g. '8.3 Check V-Belt', '9.4 Maintenance of UV Sterilizer')\n\n"
 
+            "TABULAR & MATRIX MAINTENANCE SCHEDULE RULES (CRITICAL):\n"
+
+            "  - MATRIX / CHECKMARK TABLES: When a table has interval columns (e.g. 'Daily | Weekly | Monthly | 3M | 6M | 1Y | 500h | 1000h | 2000h' or 'D | W | M | Y') with marks ('X', '●', '○', '✓', '✔', '*', '■') in cells, trace each row horizontally to the EXACT column(s) containing the mark and read that column's header for frequency & frequency_type. Never shift columns or pick an adjacent column's interval. If a row has marks in multiple interval columns (e.g. both 500h and 2000h), extract a job for each marked interval.\n"
+
+            "  - GROUPED / ROWSPAN INTERVALS: When an interval cell (e.g. 'Every 500 hours', 'Monthly', '1000h') spans multiple task rows (leaving the Interval column blank on subsequent rows), apply that SAME interval to EVERY row in the group — NEVER leave those rows with frequency=null.\n"
+
+            "  - COMPLETE ROW COVERAGE: Extract EVERY data row in every maintenance table; do NOT skip rows or omit frequencies.\n\n"
+
             "FREQUENCY TYPE MAPPING (use ONLY these 5 types — no others):\n"
 
             "  Every day / Daily / 24h / Before start-up / Prior to lighting up → frequency_type='daily', frequency=1\n"
@@ -4212,7 +4220,9 @@ async def _extract_entities_from_page_image_with_openai(
 
                 "\n3. FREQUENCY RANGE RULE (CRITICAL): If frequency or maintenance interval is mentioned as a range (e.g. '4-6 months', '2 to 3 weeks', '500-1000 hrs'), ALWAYS capture the LOWEST frequency value as an integer (e.g. for '4-6 months', frequency MUST be 4, NOT 5 or 6). Never average the range or use the upper bound."
 
-                "\n4. Format every non-empty line of job_description starting with /*-."
+                "\n4. TABULAR & MATRIX SCHEDULE RULE (CRITICAL): For tables with interval columns ('Daily | Weekly | Monthly | 3M | 6M | 1Y | 500h | 1000h', etc.) and checkmarks ('X', '●', '○', '✓', '*'), trace each row carefully to the exact marked column header(s) — never shift columns. If an interval cell spans multiple rows (rowspan / blank interval cells below it), apply that interval to EVERY row in the group (never leave them frequency=null). Extract EVERY data row without skipping."
+
+                "\n5. Format every non-empty line of job_description starting with /*-."
 
             )
 
@@ -4451,7 +4461,9 @@ async def _extract_entities_from_page_image_with_claude(
 
                 "\n3. FREQUENCY RANGE RULE (CRITICAL): If frequency or maintenance interval is mentioned as a range (e.g. '4-6 months', '2 to 3 weeks', '500-1000 hrs'), ALWAYS capture the LOWEST frequency value as an integer (e.g. for '4-6 months', frequency MUST be 4, NOT 5 or 6). Never average the range or use the upper bound."
 
-                "\n4. Format every non-empty line of job_description starting with /*-."
+                "\n4. TABULAR & MATRIX SCHEDULE RULE (CRITICAL): For tables with interval columns ('Daily | Weekly | Monthly | 3M | 6M | 1Y | 500h | 1000h', etc.) and checkmarks ('X', '●', '○', '✓', '*'), trace each row carefully to the exact marked column header(s) — never shift columns. If an interval cell spans multiple rows (rowspan / blank interval cells below it), apply that interval to EVERY row in the group (never leave them frequency=null). Extract EVERY data row without skipping."
+
+                "\n5. Format every non-empty line of job_description starting with /*-."
 
             )
 
@@ -5597,6 +5609,15 @@ def _jobs_are_mergeable(left: Any, right: Any) -> bool:
     if getattr(left, "source_manual_id", None) != getattr(right, "source_manual_id", None):
 
         return False
+
+    # Same component + same non-null frequency & frequency_type within the same manual -> merge into one job
+    if (
+        getattr(left, "source_manual_id", None) is not None
+        and getattr(left, "component_id", None) is not None
+        and getattr(left, "frequency", None) is not None
+        and getattr(left, "frequency_type", None) is not None
+    ):
+        return True
 
 
 
@@ -8493,7 +8514,7 @@ async def auto_extract_from_manual(
 
                     selected_pages = [p for p in selected_pages if p in page_numbers]
 
-                filtered_text = _filter_text_to_pages(full_text, selected_pages, include_context=True)
+                filtered_text = _filter_text_to_pages(full_text, selected_pages, include_context=False)
 
                 type_to_text[entity_type] = filtered_text
 
@@ -9058,6 +9079,21 @@ async def auto_extract_from_manual(
                         records = []
 
 
+
+                    if records and selected_pages:
+                        allowed_page_set = {int(p) for p in selected_pages}
+                        filtered_records = []
+                        for r in records:
+                            sp = r.get("source_page_number")
+                            if sp is None:
+                                filtered_records.append(r)
+                            else:
+                                try:
+                                    if int(sp) in allowed_page_set:
+                                        filtered_records.append(r)
+                                except (TypeError, ValueError):
+                                    filtered_records.append(r)
+                        records = filtered_records
 
                     if records:
 
