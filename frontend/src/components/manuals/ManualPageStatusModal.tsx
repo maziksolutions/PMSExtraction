@@ -133,7 +133,8 @@ export function ManualPageStatusModal({
       return res.data
     },
     refetchInterval: (query) => {
-      const manualStatus = query.state.data?.status
+      const manualStatus = query.state.data?.status
+      const hasPendingPage = query.state.data?.pages?.some((p) => p.status === 'pending')
       if (
         manualStatus === 'queued' ||
         manualStatus === 'downloading' ||
