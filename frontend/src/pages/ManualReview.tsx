@@ -114,6 +114,11 @@ interface ExtractionStatus {
   current_manual_pages_done?: number
   detailed_status?: string | null
   active_manual_ids?: string[]
+  can_resume?: boolean
+  resume_remaining?: number
+  resume_total?: number
+  resume_done?: number
+  last_error?: string | null
 }
 
 // ─── Constants ───────────────────────────────────────────────────────────────
@@ -821,6 +826,25 @@ const ManualReview: React.FC = () => {
   })
 
   const prevExtractionStatusRef = useRef(extractionData?.status)
+  const [toastError, setToastError] = useState<string | null>(null)
+  const lastShownErrorRef = useRef<string | null>(null)
+
+  useEffect(() => {
+    const err = extractionData?.last_error?.trim()
+    if (err && err !== lastShownErrorRef.current) {
+      lastShownErrorRef.current = err
+      setToastError(err)
+    }
+    if (!err) {
+      lastShownErrorRef.current = null
+    }
+  }, [extractionData?.last_error])
+
+  useEffect(() => {
+    if (!toastError) return
+    const timer = setTimeout(() => setToastError(null), 12000)
+    return () => clearTimeout(timer)
+  }, [toastError])
 
   useEffect(() => {
     if (extractionData?.status === 'completed' || extractionData?.status === 'failed' || extractionData?.status === 'idle') {
@@ -1093,7 +1117,10 @@ const ManualReview: React.FC = () => {
     mutationFn: () =>
       apiClient.post(`/vessels/${vesselId}/extract-resume`).then((r) => r.data),
     onSuccess: () => {
+      setExtractionPolling(true)
+      setDismissedExtractionBanner(false)
       queryClient.invalidateQueries({ queryKey: ['extraction-status', vesselId] })
+      queryClient.invalidateQueries({ queryKey: ['manuals', vesselId] })
     },
   })
 
@@ -1667,6 +1694,51 @@ const ManualReview: React.FC = () => {
               </div>
             </div>
           )}
+        </div>
+      )}
+
+      {/* Top-right AI failure toaster */}
+      {toastError && (
+        <div
+          role="alert"
+          className="fixed top-4 right-4 z-50 max-w-md w-full sm:w-auto rounded-xl border border-rose-500/50 bg-slate-900/95 backdrop-blur-md shadow-2xl shadow-rose-950/50 p-4 flex items-start gap-3 animate-in fade-in slide-in-from-top-2"
+        >
+          <AlertTriangle className="h-5 w-5 text-rose-400 shrink-0 mt-0.5" />
+          <div className="flex-1 min-w-0">
+            <p className="text-sm font-semibold text-rose-200">AI Extraction Failed</p>
+            <p className="text-xs text-rose-300/90 mt-0.5 break-words">{toastError}</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setToastError(null)}
+            className="text-slate-400 hover:text-white transition p-0.5 rounded"
+            aria-label="Dismiss error notification"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
+
+      {/* Resume interrupted/stopped extraction banner */}
+      {!isBackendExtracting && extractionData?.can_resume && (extractionData.resume_remaining ?? 0) > 0 && (
+        <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="space-y-0.5">
+            <div className="text-sm font-medium text-amber-200 flex items-center gap-2">
+              <Play className="h-4 w-4 text-amber-400" />
+              Extraction interrupted with {extractionData.resume_remaining} of {extractionData.resume_total ?? extractionData.resume_remaining} manual{(extractionData.resume_total ?? extractionData.resume_remaining) !== 1 ? 's' : ''} remaining
+            </div>
+            <p className="text-xs text-amber-300/80">
+              {extractionData.resume_done ?? 0} manual{(extractionData.resume_done ?? 0) !== 1 ? 's' : ''} already completed. Resume from where it left off without re-extracting finished manuals.
+            </p>
+          </div>
+          <button
+            onClick={() => resumeExtractMutation.mutate()}
+            disabled={resumeExtractMutation.isPending}
+            className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 disabled:opacity-40 transition"
+          >
+            <Play className="h-3.5 w-3.5" />
+            {resumeExtractMutation.isPending ? 'Resuming...' : 'Resume Extraction'}
+          </button>
         </div>
       )}
 

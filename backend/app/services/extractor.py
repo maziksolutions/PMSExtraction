@@ -189,6 +189,7 @@ def set_extraction_state(
     detailed_status: str | None = None,
     active_manual_ids: list[str] | None = None,
     active_page_numbers: list[int] | None = None,
+    last_error: str | None = None,
 ) -> None:
 
     key = f"extraction_state:{vessel_id_str}"
@@ -238,6 +239,7 @@ def set_extraction_state(
             "detailed_status": None,
             "active_manual_ids": [],
             "active_page_numbers": [],
+            "last_error": None,
         }
 
 
@@ -294,6 +296,9 @@ def set_extraction_state(
     if active_page_numbers is not None:
         state["active_page_numbers"] = [int(p) for p in active_page_numbers]
 
+    if last_error is not None:
+        state["last_error"] = last_error or None
+
 
 
     # Save to local cache
@@ -320,9 +325,97 @@ def set_extraction_state(
 
 
 
+_extract_checkpoints: dict[str, dict[str, Any]] = {}
+
+
+def save_extraction_checkpoint(
+    vessel_id_str: str,
+    manual_ids: list[str],
+    entity_types: list[str] | None = None,
+    page_numbers: list[int] | None = None,
+    target_models: dict[str, str] | None = None,
+    global_target_model: str | None = None,
+    manual_pages_map: dict[str, list[int]] | None = None,
+    manual_pages_snapshot: dict[str, dict[str, list[int]]] | None = None,
+    total: int | None = None,
+    done: int = 0,
+) -> None:
+    """Persist remaining manual IDs and extraction options so an interrupted/stopped batch can resume."""
+    payload = {
+        "remaining_manual_ids": list(manual_ids),
+        "total": total if total is not None else len(manual_ids),
+        "done": done,
+        "entity_types": entity_types,
+        "page_numbers": page_numbers,
+        "target_models": target_models,
+        "global_target_model": global_target_model,
+        "manual_pages_map": manual_pages_map,
+        "manual_pages_snapshot": manual_pages_snapshot,
+    }
+    _extract_checkpoints[vessel_id_str] = payload
+    try:
+        r = _get_sync_redis()
+        if r:
+            r.set(f"extraction_checkpoint:{vessel_id_str}", json.dumps(payload), ex=604800)
+    except Exception as exc:
+        logger.debug("Failed to save extraction checkpoint to Redis: %s", exc)
+
+
+def get_extraction_checkpoint(vessel_id_str: str) -> dict[str, Any] | None:
+    """Return the saved extraction checkpoint for a vessel if any manuals remain."""
+    key = f"extraction_checkpoint:{vessel_id_str}"
+    cp: dict[str, Any] | None = None
+    try:
+        r = _get_sync_redis()
+        if r:
+            val = r.get(key)
+            if val:
+                cp = json.loads(val)
+    except Exception as exc:
+        logger.debug("Failed to fetch extraction checkpoint from Redis: %s", exc)
+    if cp is None:
+        cp = _extract_checkpoints.get(vessel_id_str)
+    if cp and cp.get("remaining_manual_ids"):
+        return cp
+    return None
+
+
+def mark_manual_completed_in_checkpoint(vessel_id_str: str, manual_id_str: str) -> None:
+    """Remove a completed manual ID from the checkpoint and increment done count."""
+    cp = get_extraction_checkpoint(vessel_id_str)
+    if not cp:
+        return
+    remaining = [mid for mid in cp.get("remaining_manual_ids", []) if mid != manual_id_str]
+    if not remaining:
+        clear_extraction_checkpoint(vessel_id_str)
+        return
+    cp["remaining_manual_ids"] = remaining
+    total = int(cp.get("total") or len(remaining))
+    cp["done"] = max(int(cp.get("done") or 0), total - len(remaining))
+    _extract_checkpoints[vessel_id_str] = cp
+    try:
+        r = _get_sync_redis()
+        if r:
+            r.set(f"extraction_checkpoint:{vessel_id_str}", json.dumps(cp), ex=604800)
+    except Exception as exc:
+        logger.debug("Failed to update extraction checkpoint in Redis: %s", exc)
+
+
+def clear_extraction_checkpoint(vessel_id_str: str) -> None:
+    """Remove any saved extraction checkpoint for a vessel."""
+    _extract_checkpoints.pop(vessel_id_str, None)
+    try:
+        r = _get_sync_redis()
+        if r:
+            r.delete(f"extraction_checkpoint:{vessel_id_str}")
+    except Exception as exc:
+        logger.debug("Failed to delete extraction checkpoint from Redis: %s", exc)
+
+
 def get_extraction_state(vessel_id_str: str) -> dict[str, Any]:
 
     key = f"extraction_state:{vessel_id_str}"
+    state: dict[str, Any] | None = None
 
     try:
 
@@ -334,27 +427,48 @@ def get_extraction_state(vessel_id_str: str) -> dict[str, Any]:
 
             if val:
 
-                return json.loads(val)
+                state = json.loads(val)
 
     except Exception as exc:
 
         logger.debug("Failed to fetch extraction state from Redis: %s", exc)
 
+    if state is None:
+        state = dict(
+            _extract_state.get(
+                vessel_id_str,
+                {
+                    "total": 0,
+                    "done": 0,
+                    "status": "idle",
+                    "current_manual_name": None,
+                    "current_manual_pages_total": 0,
+                    "current_manual_pages_done": 0,
+                    "detailed_status": None,
+                    "active_manual_ids": [],
+                },
+            )
+        )
 
+    if state.get("status") not in ("running", "paused"):
+        cp = get_extraction_checkpoint(vessel_id_str)
+        if cp and cp.get("remaining_manual_ids"):
+            state["can_resume"] = True
+            state["resume_remaining"] = len(cp["remaining_manual_ids"])
+            state["resume_total"] = int(cp.get("total") or len(cp["remaining_manual_ids"]))
+            state["resume_done"] = int(cp.get("done") or 0)
+        else:
+            state["can_resume"] = False
+            state["resume_remaining"] = 0
+            state["resume_total"] = 0
+            state["resume_done"] = 0
+    else:
+        state["can_resume"] = False
+        state["resume_remaining"] = 0
+        state["resume_total"] = 0
+        state["resume_done"] = 0
 
-    return _extract_state.get(
-        vessel_id_str,
-        {
-            "total": 0,
-            "done": 0,
-            "status": "idle",
-            "current_manual_name": None,
-            "current_manual_pages_total": 0,
-            "current_manual_pages_done": 0,
-            "detailed_status": None,
-            "active_manual_ids": [],
-        },
-    )
+    return state
 
 
 def clear_stale_extraction_states() -> int:
@@ -6369,6 +6483,8 @@ async def extract_entities(
     if last_error is not None:
 
         message = _redact_error_message(last_error)
+        if is_claude_text_billing_tripped() and "credit balance" not in message.lower():
+            message = f"Claude API credit balance is too low (Plans & Billing). Fallback failed: {message}"
 
         logger.error(
 
@@ -8422,23 +8538,27 @@ async def auto_extract_from_manual(
 
 
 
-            # Add preceding pages for context to the OCR/enrichment page list
+            # Only pre-process OCR/enrichment for targeted component and job pages
 
-            selected_pages_all = sorted({page for pages in entity_pages.values() for page in pages})
+            # (spares are extracted directly via vision rendering; unmarked p-1 pages are skipped)
+
+            selected_pages_all = sorted(
+
+                {
+
+                    page
+
+                    for etype in ("component", "job")
+
+                    for page in entity_pages.get(etype, [])
+
+                }
+
+            )
 
             if page_numbers is not None:
 
                 selected_pages_all = [p for p in selected_pages_all if p in page_numbers]
-
-            ocr_pages = set(selected_pages_all)
-
-            for p in selected_pages_all:
-
-                if p > 1:
-
-                    ocr_pages.add(p - 1)
-
-            selected_pages_all = sorted(list(ocr_pages))
 
             if ext == "pdf" and selected_pages_all:
 
@@ -9643,27 +9763,26 @@ async def auto_extract_from_manual(
 
             logger.error("Failed to mark manual as failed/cancelled in DB: %s", db_exc)
 
-
-
-            # Reset extraction state to idle/failed
-
-            try:
-
+        # Update extraction state with failure details (or idle if cancelled)
+        try:
+            if isinstance(task_exc, asyncio.CancelledError):
                 set_extraction_state(
-
                     vessel_id_str,
-
-                    status="failed" if not isinstance(task_exc, asyncio.CancelledError) else "idle",
-
-                    detailed_status="Extraction stopped by user." if isinstance(task_exc, asyncio.CancelledError) else f"Extraction failed: {task_exc}"
-
+                    status="idle",
+                    detailed_status="Extraction stopped by user.",
                 )
+            else:
+                raw_err = str(task_exc)
+                if "credit balance" in raw_err.lower() or is_claude_text_billing_tripped() or is_claude_vision_billing_tripped():
+                    friendly_err = "Anthropic Claude API credit balance is too low. Please top up credits under Plans & Billing."
+                else:
+                    friendly_err = raw_err[:400]
+                set_extraction_state(
+                    vessel_id_str,
+                    last_error=friendly_err,
+                )
+        except Exception as state_exc:
+            logger.error("Failed to update extraction state on task error: %s", state_exc)
 
-            except Exception as state_exc:
-
-                logger.error("Failed to update extraction state on task error: %s", state_exc)
-
-
-
-            raise task_exc
+        raise task_exc
 

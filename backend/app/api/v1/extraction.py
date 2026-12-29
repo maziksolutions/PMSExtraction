@@ -437,16 +437,64 @@ async def pause_extract(
     return {"success": success, "status": "paused" if success else "failed"}
 
 
-@router.post("/{vessel_id}/extract-resume", summary="Resume paused extraction")
+@router.post("/{vessel_id}/extract-resume", summary="Resume paused or stopped extraction")
 async def resume_extract(
     vessel_id: uuid.UUID,
+    background_tasks: BackgroundTasks,
     current_user: Annotated[User, Depends(get_current_user)],
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> dict[str, Any]:
     await _get_vessel_or_404(vessel_id, db)
-    from app.services.extractor import resume_extraction
-    success = resume_extraction(str(vessel_id))
-    return {"success": success, "status": "running" if success else "failed"}
+    vessel_id_str = str(vessel_id)
+    from app.services.extractor import (
+        resume_extraction,
+        get_extraction_checkpoint,
+        set_extraction_state,
+    )
+    if resume_extraction(vessel_id_str):
+        return {"success": True, "status": "running", "resumed_from": "paused"}
+
+    cp = get_extraction_checkpoint(vessel_id_str)
+    if not cp or not cp.get("remaining_manual_ids"):
+        return {"success": False, "status": "failed", "detail": "No paused extraction or saved checkpoint to resume"}
+
+    remaining_ids = list(cp["remaining_manual_ids"])
+    total = int(cp.get("total") or len(remaining_ids))
+    done = int(cp.get("done") or 0)
+    page_numbers = cp.get("page_numbers")
+
+    set_extraction_state(
+        vessel_id_str,
+        total=total,
+        done=done,
+        status="running",
+        active_manual_ids=remaining_ids,
+        active_page_numbers=list(page_numbers) if page_numbers else [],
+        last_error="",
+    )
+
+    from app.api.v1.ingestion import _run_extract_selected_task
+    background_tasks.add_task(
+        _run_extract_selected_task,
+        vessel_id_str,
+        remaining_ids,
+        cp.get("entity_types"),
+        page_numbers,
+        cp.get("target_models"),
+        cp.get("global_target_model"),
+        cp.get("manual_pages_map"),
+        cp.get("manual_pages_snapshot"),
+        total,
+        done,
+    )
+    return {
+        "success": True,
+        "status": "running",
+        "resumed_from": "checkpoint",
+        "remaining": len(remaining_ids),
+        "total": total,
+        "done": done,
+    }
 
 
 @router.post("/{vessel_id}/extract-stop", summary="Stop/Cancel active extraction")

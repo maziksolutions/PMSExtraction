@@ -3786,6 +3786,10 @@ async def _run_extract_selected_task(
 
     manual_pages_snapshot: Optional[dict[str, dict[str, list[int]]]] = None,
 
+    resume_total: Optional[int] = None,
+
+    resume_done: int = 0,
+
 ) -> None:
 
 
@@ -3794,7 +3798,15 @@ async def _run_extract_selected_task(
 
 
 
-    from app.services.extractor import get_extraction_state, set_extraction_state, auto_extract_from_manual, _active_extraction_tasks, _extraction_paused_flags
+    from app.services.extractor import (
+        get_extraction_state,
+        set_extraction_state,
+        auto_extract_from_manual,
+        _active_extraction_tasks,
+        _extraction_paused_flags,
+        mark_manual_completed_in_checkpoint,
+        clear_extraction_checkpoint,
+    )
 
 
 
@@ -3836,7 +3848,13 @@ async def _run_extract_selected_task(
 
 
 
-    set_extraction_state(vessel_id_str, total=len(manual_ids), done=0, status="running")
+    set_extraction_state(
+        vessel_id_str,
+        total=resume_total if resume_total is not None else len(manual_ids),
+        done=resume_done,
+        status="running",
+        last_error="",
+    )
 
 
 
@@ -3928,6 +3946,16 @@ async def _run_extract_selected_task(
 
 
                     logger.error("_run_extract_selected_task: extraction failed for manual %s: %s", manual_id, exc)
+                    raw_err = str(exc)
+                    if (
+                        "credit balance" in raw_err.lower()
+                        or extractor_module.is_claude_text_billing_tripped()
+                        or extractor_module.is_claude_vision_billing_tripped()
+                    ):
+                        friendly_err = "Anthropic Claude API credit balance is too low. Please top up credits under Plans & Billing."
+                    else:
+                        friendly_err = raw_err[:400]
+                    set_extraction_state(vessel_id_str, last_error=friendly_err)
 
                     try:
 
@@ -4002,10 +4030,12 @@ async def _run_extract_selected_task(
                 await asyncio.sleep(1)
 
             await _run_one(manual_id)
+            mark_manual_completed_in_checkpoint(vessel_id_str, manual_id)
 
 
 
         state = get_extraction_state(vessel_id_str)
+        clear_extraction_checkpoint(vessel_id_str)
 
 
 
@@ -4367,7 +4397,22 @@ async def extract_selected_manuals(
 
         active_manual_ids=runnable_manual_ids,
         active_page_numbers=list(page_numbers) if page_numbers else [],
+        last_error="",
 
+    )
+
+    from app.services.extractor import save_extraction_checkpoint
+    save_extraction_checkpoint(
+        vessel_id_str,
+        manual_ids=runnable_manual_ids,
+        entity_types=entity_types,
+        page_numbers=page_numbers,
+        target_models=target_models_map,
+        global_target_model=target_model_global,
+        manual_pages_map=manual_pages_map,
+        manual_pages_snapshot=manual_pages_snapshot,
+        total=len(runnable_manual_ids),
+        done=0,
     )
 
 
