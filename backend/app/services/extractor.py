@@ -2554,6 +2554,8 @@ def normalize_spare_part_number_and_position(
 
     specification: str | None,
 
+    item_number: str | None = None,
+
 ) -> tuple[str | None, str | None, str | None]:
 
     """
@@ -2785,7 +2787,21 @@ def normalize_spare_part_number_and_position(
 
             pn = f"Pos. {pos}"
 
-
+    # Deterministic Item No. placement from structured item_number field:
+    # - When no catalog Part Number is present, use Item No. <val> in part_number
+    # - When a catalog Part Number IS present, ensure Item No: <val> is in specification
+    raw_item = str(item_number).strip() if item_number is not None else ""
+    if raw_item and raw_item.lower() not in ("none", "null", "n/a", "-"):
+        std_item = _standardize_item_prefix(raw_item) if _is_fallback_item_id(raw_item) else f"Item No. {raw_item}"
+        if not pn:
+            pn = std_item
+        elif not _is_fallback_item_id(pn):
+            # Catalog part_number exists -> ensure Item No: <val> is in specification
+            m_it = re.match(r"^(?:Item|Itm|Ref(?:erence)?|Ser(?:ial)?|No\.?|#)\s*(?:No\.?|#|:)?\s*(.+)$", std_item, re.I)
+            val_part = m_it.group(1).strip() if m_it else raw_item
+            spec_tag = f"Item No: {val_part}"
+            if not re.search(r"\b(?:Item|Itm|Ref(?:erence)?|Ser(?:ial)?|No)\s*(?:No)?\s*[:#]?\s*" + re.escape(val_part) + r"\b", spec, re.I):
+                spec = f"{spec_tag}; {spec}".strip("; ") if spec else spec_tag
 
     # Strip any remarks completely from specification
 
@@ -2866,6 +2882,8 @@ def _sanitize_extracted_record(record: dict, filename: str = "", extraction_type
             record.get("drawing_number"),
 
             record.get("specification"),
+
+            record.get("item_number"),
 
         )
 
@@ -3151,7 +3169,17 @@ def _enhance_image_for_extraction(image_bytes: bytes) -> bytes:
 
         img.save(buf, format="PNG", optimize=False)
 
-        return buf.getvalue()
+        data = buf.getvalue()
+        # Keep below Anthropic's 5 MB base64/image limit if high-DPI CAD render is large
+        while len(data) > 4_200_000 and max(img.size) > 1600:
+            new_w = int(img.width * 0.85)
+            new_h = int(img.height * 0.85)
+            img = img.resize((new_w, new_h), PILImage.LANCZOS)
+            buf = io.BytesIO()
+            img.save(buf, format="PNG", optimize=True)
+            data = buf.getvalue()
+
+        return data
 
     except Exception:
 
@@ -4291,7 +4319,9 @@ async def _extract_entities_from_page_image_with_openai(
 
                 "\n  • drawing_position → Capture ONLY when explicitly labeled as Position No., Pos., Pos. No., or Position (e.g. '1~58'). If not clearly a position label, keep it empty (null). NEVER map Item No., Reference No., Ref No., Serial No., or No. to drawing_position!"
 
-                "\n  • part_number → Catalog Part Number (PART NO., 部品番号, PC.NO, CODE NO, (D.S. PART NO.)). NEVER treat a 'SIZE' / '規格' or 'MATERIAL' / '材質' column value as part_number — those belong in specification! If a catalog Part Number is present on THAT row, capture it cleanly WITHOUT column header prefixes like 'Part No' or 'Part Number' (e.g. '00621141', 'TW3501011'). If an Item #, Itm #, Item No. (including bilingual '符号 / ITEM NO.'), Ref #, Ref No., Serial #, Serial No., or No./# (including '符号 / NO') column is also present, you MUST include that item reference in specification (e.g. 'Item No: 5', 'Ref No: 12') — NEVER omit it. If NO catalog Part Number is present on THAT row (e.g. the PART NO. cell is blank/dash for that row), capture Pos./Pos #, Position, Item #/Itm #/Item No., Ref #/Reference No., Serial #/Serial No., No./#, or PID Item as part_number WITH its header prefix from the manual (e.g. 'Pos. 1', 'Item No. 6', 'Ref No. 12', 'Serial No. 101', 'No. 3', 'PID Item BM 005'). If neither exists, combine Drawing No/Position No (e.g. 'FIG.7/15'). Leave null if none of these exist — NEVER capture PDF filenames, drawing titles, or page references here."
+                "\n  • item_number → if the table has an Item No., Itm #, Item #, Ref No., Serial No., or No./# column (including bilingual '符号 ITEM NO.' / '符号 NO'), ALWAYS capture that row's number/tag here with its prefix (e.g. 'Item No. 1', 'Item No. 6', 'No. 5', 'Ref No. 12') — even when a catalog Part Number is also present! Leave null ONLY if no such numbering column exists."
+
+                "\n  • part_number → Catalog Part Number (PART NO., 部品番号, PC.NO, CODE NO, (D.S. PART NO.)). NEVER treat a 'SIZE' / '規格' or 'MATERIAL' / '材質' (e.g. 'SS400', 'FCMB270', 'A1080P-H14') column value as part_number — those belong in specification! NEVER invent, guess, or auto-increment a Part Number across blank cells (e.g., if rows 1-5 have 'TW...' and rows 6-26 have EMPTY PART NO. cells, do NOT fabricate 'TW002006', 'TW002007', etc.). Read every cell strictly as printed. If a catalog Part Number is present on THAT row, capture it cleanly WITHOUT column header prefixes like 'Part No' or 'Part Number' (e.g. '00621141', 'TW3501011'). If an Item #, Itm #, Item No. (including bilingual '符号 / ITEM NO.'), Ref #, Ref No., Serial #, Serial No., or No./# (including '符号 / NO') column is also present, you MUST also capture it in item_number and include it in specification (e.g. 'Item No: 5', 'Ref No: 12') — NEVER omit it. If NO catalog Part Number is present on THAT row (e.g. the PART NO. cell is blank/dash for that row), capture Pos./Pos #, Position, Item #/Itm #/Item No., Ref #/Reference No., Serial #/Serial No., No./#, or PID Item as part_number WITH its header prefix from the manual (e.g. 'Pos. 1', 'Item No. 6', 'Ref No. 12', 'Serial No. 101', 'No. 3', 'PID Item BM 005'). If neither exists, combine Drawing No/Position No (e.g. 'FIG.7/15'). Leave null if none of these exist — NEVER capture PDF filenames, drawing titles, or page references here."
 
                 "\n  • part_name → the SPARE NAME ONLY in Proper Text / Title Case, preserving any abbreviations and misspellings of the name (e.g. 'O-Ring', 'Hex Bolt', 'Ball Bearing', 'Oil Seal', 'Gasket', 'Plug'). CRITICAL: Do NOT include specifications, dimensions, thread sizes, materials, or parenthetical details in part_name (e.g. for 'O-RING (15.5 x 2.4 FKM)' output 'O-Ring'; for 'HEX BOLT M12x45' output 'Hex Bolt'; for 'BALL BEARING 6205' output 'Ball Bearing') — always separate and move those additional details to specification!"
 
@@ -4532,7 +4562,9 @@ async def _extract_entities_from_page_image_with_claude(
 
                 "\n  • drawing_position → Capture ONLY when explicitly labeled as Position No., Pos., Pos. No., or Position (e.g. '1~58'). If not clearly a position label, keep it empty (null). NEVER map Item No., Reference No., Ref No., Serial No., or No. to drawing_position!"
 
-                "\n  • part_number → Catalog Part Number (PART NO., 部品番号, PC.NO, CODE NO, (D.S. PART NO.)). NEVER treat a 'SIZE' / '規格' or 'MATERIAL' / '材質' column value as part_number — those belong in specification! If a catalog Part Number is present on THAT row, capture it cleanly WITHOUT column header prefixes like 'Part No' or 'Part Number' (e.g. '00621141', 'TW3501011'). If an Item #, Itm #, Item No. (including bilingual '符号 / ITEM NO.'), Ref #, Ref No., Serial #, Serial No., or No./# (including '符号 / NO') column is also present, you MUST include that item reference in specification (e.g. 'Item No: 5', 'Ref No: 12') — NEVER omit it. If NO catalog Part Number is present on THAT row (e.g. the PART NO. cell is blank/dash for that row), capture Pos./Pos #, Position, Item #/Itm #/Item No., Ref #/Reference No., Serial #/Serial No., No./#, or PID Item as part_number WITH its header prefix from the manual (e.g. 'Pos. 1', 'Item No. 6', 'Ref No. 12', 'Serial No. 101', 'No. 3', 'PID Item BM 005'). If neither exists, combine Drawing No/Position No (e.g. 'FIG.7/15'). Leave null if none of these exist — NEVER capture PDF filenames, drawing titles, or page references here."
+                "\n  • item_number → if the table has an Item No., Itm #, Item #, Ref No., Serial No., or No./# column (including bilingual '符号 ITEM NO.' / '符号 NO'), ALWAYS capture that row's number/tag here with its prefix (e.g. 'Item No. 1', 'Item No. 6', 'No. 5', 'Ref No. 12') — even when a catalog Part Number is also present! Leave null ONLY if no such numbering column exists."
+
+                "\n  • part_number → Catalog Part Number (PART NO., 部品番号, PC.NO, CODE NO, (D.S. PART NO.)). NEVER treat a 'SIZE' / '規格' or 'MATERIAL' / '材質' (e.g. 'SS400', 'FCMB270', 'A1080P-H14') column value as part_number — those belong in specification! NEVER invent, guess, or auto-increment a Part Number across blank cells (e.g., if rows 1-5 have 'TW...' and rows 6-26 have EMPTY PART NO. cells, do NOT fabricate 'TW002006', 'TW002007', etc.). Read every cell strictly as printed. If a catalog Part Number is present on THAT row, capture it cleanly WITHOUT column header prefixes like 'Part No' or 'Part Number' (e.g. '00621141', 'TW3501011'). If an Item #, Itm #, Item No. (including bilingual '符号 / ITEM NO.'), Ref #, Ref No., Serial #, Serial No., or No./# (including '符号 / NO') column is also present, you MUST also capture it in item_number and include it in specification (e.g. 'Item No: 5', 'Ref No: 12') — NEVER omit it. If NO catalog Part Number is present on THAT row (e.g. the PART NO. cell is blank/dash for that row), capture Pos./Pos #, Position, Item #/Itm #/Item No., Ref #/Reference No., Serial #/Serial No., No./#, or PID Item as part_number WITH its header prefix from the manual (e.g. 'Pos. 1', 'Item No. 6', 'Ref No. 12', 'Serial No. 101', 'No. 3', 'PID Item BM 005'). If neither exists, combine Drawing No/Position No (e.g. 'FIG.7/15'). Leave null if none of these exist — NEVER capture PDF filenames, drawing titles, or page references here."
 
                 "\n  • part_name → the SPARE NAME ONLY in Proper Text / Title Case, preserving any abbreviations and misspellings of the name (e.g. 'O-Ring', 'Hex Bolt', 'Ball Bearing', 'Oil Seal', 'Gasket', 'Plug'). CRITICAL: Do NOT include specifications, dimensions, thread sizes, materials, or parenthetical details in part_name (e.g. for 'O-RING (15.5 x 2.4 FKM)' output 'O-Ring'; for 'HEX BOLT M12x45' output 'Hex Bolt'; for 'BALL BEARING 6205' output 'Ball Bearing') — always separate and move those additional details to specification!"
 
@@ -4938,7 +4970,7 @@ async def _extract_entities_from_page_image(
 def _render_single_pdf_page_image(
     file_bytes: bytes,
     page_no: int,
-    resolution: int = 200,
+    resolution: int = 250,
 ) -> Optional[bytes]:
     try:
         import fitz
@@ -4947,8 +4979,8 @@ def _render_single_pdf_page_image(
             page = doc[page_no - 1]
             max_dim_pts = max(page.rect.width, page.rect.height)
             # Cap DPI so image dimensions never exceed Anthropic's hard limit (8000 px).
-            # Target max 3600 px on the longest side to ensure high quality and prevent 400 errors on oversized blueprint pages (e.g. A0/A1 drawings).
-            target_max_px = 3600
+            # Target max 4500 px on the longest side for crisp CAD/engineering drawing text.
+            target_max_px = 4500
             current_expected_px = max_dim_pts * (resolution / 72.0)
             effective_dpi = resolution
             if current_expected_px > target_max_px:
@@ -7679,7 +7711,7 @@ async def _process_and_save_page_records(
 
             _pnum, _dwg_pos, _clean_spec = normalize_spare_part_number_and_position(
 
-                _pnum, _dwg_pos, _dwg, _clean_spec
+                _pnum, _dwg_pos, _dwg, _clean_spec, record.get("item_number")
 
             )
 
