@@ -232,6 +232,40 @@ export function NoExtractedRecordsModal({
     })
   }
 
+  // Queue all missing pages for a specific manual
+  const queueManualMissingPages = (manual: NoExtractedManual) => {
+    if (isExtracting) return
+    const items: QueuedPageItem[] = [
+      ...manual.missing_components_pages.map((p) => ({
+        id: `${manual.manual_id}-component-${p}`,
+        manualId: manual.manual_id,
+        filename: manual.original_filename,
+        entityType: 'component' as const,
+        page: p,
+      })),
+      ...manual.missing_jobs_pages.map((p) => ({
+        id: `${manual.manual_id}-job-${p}`,
+        manualId: manual.manual_id,
+        filename: manual.original_filename,
+        entityType: 'job' as const,
+        page: p,
+      })),
+      ...manual.missing_spares_pages.map((p) => ({
+        id: `${manual.manual_id}-spare-${p}`,
+        manualId: manual.manual_id,
+        filename: manual.original_filename,
+        entityType: 'spare' as const,
+        page: p,
+      })),
+    ]
+
+    setQueuedItems((prev) => {
+      const existingIds = new Set(prev.map((i) => i.id))
+      const toAdd = items.filter((i) => !existingIds.has(i.id))
+      return [...prev, ...toAdd]
+    })
+  }
+
   // Clear selections
   const clearQueue = () => {
     if (isExtracting) return
@@ -1039,12 +1073,16 @@ export function NoExtractedRecordsModal({
 
                               {/* Total Pending */}
                               <td className="py-3 px-2 text-center">
-                                <span
+                                <button
+                                  type="button"
+                                  onClick={() => queueManualMissingPages(manual)}
+                                  disabled={isExtracting || manual.total_missing_pages_count === 0}
                                   style={{ backgroundColor: '#fef3c7', color: '#78350f', borderColor: '#fde68a' }}
-                                  className="border text-[11px] font-extrabold px-2 py-0.5 rounded-full inline-block"
+                                  className="border text-[11px] font-extrabold px-2 py-0.5 rounded-full inline-block cursor-pointer hover:ring-2 hover:ring-amber-400/70 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+                                  title={`Click to select all ${manual.total_missing_pages_count} pending page(s) for ${manual.original_filename}`}
                                 >
                                   {manual.total_missing_pages_count}
-                                </span>
+                                </button>
                               </td>
                             </tr>
                           )
